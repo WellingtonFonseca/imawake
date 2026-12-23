@@ -93,8 +93,9 @@ function Sync-PowerRequest([uint32]$Flags) {
             $handle = [ImAwake.Native]::CreateRequest($script:ReasonText)
             # Failure gives 0 or INVALID_HANDLE_VALUE (-1).
             if ($handle -eq [IntPtr]::Zero -or $handle -eq [IntPtr]::new(-1)) {
+                $code = [Runtime.InteropServices.Marshal]::GetLastWin32Error()
                 $script:RequestFailed = $true
-                $script:RequestError = 'power request not created; only the thread state keeps the PC awake'
+                $script:RequestError = "power request not created (Windows error $code); only the thread state keeps the PC awake"
                 return
             }
             $script:PowerRequest = $handle
@@ -107,17 +108,28 @@ function Sync-PowerRequest([uint32]$Flags) {
             if ($want[$kind] -eq $script:RequestSet[$kind]) { continue }
             if ($want[$kind]) { $ok = [ImAwake.Native]::PowerSetRequest($script:PowerRequest, $script:RequestKinds[$kind]) }
             else { $ok = [ImAwake.Native]::PowerClearRequest($script:PowerRequest, $script:RequestKinds[$kind]) }
-            if ($ok) { $script:RequestSet[$kind] = $want[$kind] }
+            if ($ok) { $script:RequestSet[$kind] = $want[$kind]; continue }
+            $code = [Runtime.InteropServices.Marshal]::GetLastWin32Error()
+            Stop-PowerRequest "power request $kind change failed (Windows error $code)"
+            return
         }
     }
-    catch {
-        $script:RequestFailed = $true
-        $script:RequestError = "power request failed: $_"
-    }
+    catch { Stop-PowerRequest "power request failed: $_" }
+}
+
+# Gives up on the named request: records why once and drops the handle, so the PC is not
+# held awake by a request that can no longer be cleared (Close also removes it in Windows).
+function Stop-PowerRequest([string]$Reason) {
+    $script:RequestFailed = $true
+    $script:RequestError = "$Reason; only the thread state keeps the PC awake"
+    try { Close-PowerRequest } catch { $script:RequestError += "; close failed: $_" }
 }
 
 # The reason the named request failed, or $null.
 function Get-PowerRequestError { $script:RequestError }
+
+# Gives the error once and forgets it, so the caller logs it the moment it happens.
+function Read-PowerRequestError { $e = $script:RequestError; $script:RequestError = $null; $e }
 
 # Frees the named request at exit. Closing the handle also drops it in Windows.
 function Close-PowerRequest {

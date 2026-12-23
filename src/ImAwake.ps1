@@ -38,7 +38,13 @@ function Write-Log([string]$Message) {
     }
 }
 
-$script:SetPower = { param($Flags) Set-PowerState $Flags }
+$script:SetPower = {
+    param($Flags)
+    $previous = Set-PowerState $Flags
+    $requestError = Read-PowerRequestError
+    if ($requestError) { Write-Log $requestError }
+    $previous
+}
 $script:Log = { param($Message) Write-Log $Message }
 $script:PressKey = { Send-F15Key }
 
@@ -192,7 +198,7 @@ finally {
     # Each step has its own try: a failed step never skips the ones after it.
     try { Set-PowerState (Get-PowerFlags (New-AwakeState)) | Out-Null }
     catch { Write-Log "release at exit failed: $_" }
-    try { if (Get-PowerRequestError) { Write-Log (Get-PowerRequestError) } }
+    try { $requestError = Read-PowerRequestError; if ($requestError) { Write-Log $requestError } }
     catch { Write-Log "power request error not read: $_" }
     try { Close-PowerRequest }
     catch { Write-Log "power request close failed: $_" }
