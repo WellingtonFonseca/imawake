@@ -179,7 +179,9 @@ $failure = $null
 try {
     Initialize-Native
     Write-Log 'start'
-    Save-StartTime $script:StartPath (Get-Date)
+    # A start time that cannot be written never stops the app from keeping the PC awake.
+    try { Save-StartTime $script:StartPath (Get-Date) }
+    catch { Write-Log "start time not saved: $_" }
     Enter-Screen
     Start-Loop $fancy
 }
@@ -190,6 +192,8 @@ finally {
     # Each step has its own try: a failed step never skips the ones after it.
     try { Set-PowerState (Get-PowerFlags (New-AwakeState)) | Out-Null }
     catch { Write-Log "release at exit failed: $_" }
+    try { if (Get-PowerRequestError) { Write-Log (Get-PowerRequestError) } }
+    catch { Write-Log "power request error not read: $_" }
     try { Close-PowerRequest }
     catch { Write-Log "power request close failed: $_" }
     try { Remove-Item -Path $script:StartPath -Force -ErrorAction SilentlyContinue }

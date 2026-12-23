@@ -12,6 +12,10 @@ $script:PowerThreadId = $null
 # which app keeps the PC awake. SetThreadExecutionState alone shows no name.
 $script:PowerRequest = [IntPtr]::Zero
 $script:ReasonText = [IntPtr]::Zero
+# Set once the request failed: it is not tried again every tick.
+$script:RequestFailed = $false
+# Why it failed, for the caller to log (this module has no log).
+$script:RequestError = $null
 $script:RequestKinds = @{ Display = 0; System = 1 }
 $script:RequestSet = @{ Display = $false; System = $false }
 $script:EsSystem = [uint32]1
@@ -79,12 +83,21 @@ public static uint TapKey(ushort vk, out int error) {
 # Mirrors the flags in the named request: system and display. A failure here never stops the
 # app, because SetThreadExecutionState already keeps the PC awake; the name is a bonus.
 function Sync-PowerRequest([uint32]$Flags) {
+    if ($script:RequestFailed) { return }
     if ($script:PowerRequest -eq [IntPtr]::Zero -and ($Flags -band 3) -eq 0) { return }
     try {
         if ($script:PowerRequest -eq [IntPtr]::Zero) {
-            $script:ReasonText = [Runtime.InteropServices.Marshal]::StringToHGlobalUni((Get-AppName))
-            $script:PowerRequest = [ImAwake.Native]::CreateRequest($script:ReasonText)
-            if ($script:PowerRequest -eq [IntPtr]::Zero) { return }
+            if ($script:ReasonText -eq [IntPtr]::Zero) {
+                $script:ReasonText = [Runtime.InteropServices.Marshal]::StringToHGlobalUni((Get-AppName))
+            }
+            $handle = [ImAwake.Native]::CreateRequest($script:ReasonText)
+            # Failure gives 0 or INVALID_HANDLE_VALUE (-1).
+            if ($handle -eq [IntPtr]::Zero -or $handle -eq [IntPtr]::new(-1)) {
+                $script:RequestFailed = $true
+                $script:RequestError = 'power request not created; only the thread state keeps the PC awake'
+                return
+            }
+            $script:PowerRequest = $handle
         }
         $want = @{
             System  = (($Flags -band $script:EsSystem) -ne 0)
@@ -97,8 +110,14 @@ function Sync-PowerRequest([uint32]$Flags) {
             if ($ok) { $script:RequestSet[$kind] = $want[$kind] }
         }
     }
-    catch { }
+    catch {
+        $script:RequestFailed = $true
+        $script:RequestError = "power request failed: $_"
+    }
 }
+
+# The reason the named request failed, or $null.
+function Get-PowerRequestError { $script:RequestError }
 
 # Frees the named request at exit. Closing the handle also drops it in Windows.
 function Close-PowerRequest {
@@ -170,10 +189,24 @@ function Lock-SingleInstance([int]$TimeoutMs = 0, [string]$Name = 'Local\ImAwake
     $null
 }
 
+# True when the app's mutex exists. It only opens the mutex (never owns it), so an app that
+# starts at the same moment still gets the lock. No access also means "runs" (elevated app).
+function Test-InstanceRunning([string]$Name = 'Local\ImAwake') {
+    $opened = $null
+    try {
+        if ([Threading.Mutex]::TryOpenExisting($Name, [Security.AccessControl.MutexRights]::Synchronize, [ref]$opened)) {
+            $opened.Dispose()
+            return $true
+        }
+        return $false
+    }
+    catch [UnauthorizedAccessException] { return $true }
+}
+
 function Unlock-SingleInstance($Mutex) {
     if (-not $Mutex) { return }
     $Mutex.ReleaseMutex()
     $Mutex.Dispose()
 }
 
-Export-ModuleMember -Function Close-PowerRequest, Lock-SingleInstance, Unlock-SingleInstance, Initialize-Native, Set-PowerState, Send-F15Key, Enable-VirtualTerminal
+Export-ModuleMember -Function Close-PowerRequest, Get-PowerRequestError, Lock-SingleInstance, Test-InstanceRunning, Unlock-SingleInstance, Initialize-Native, Set-PowerState, Send-F15Key, Enable-VirtualTerminal

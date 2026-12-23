@@ -34,11 +34,7 @@ if ($script:Language.PreferenceError) { [Console]::Error.WriteLine("$(Get-Comman
 # higher rights is found too. Gives $null when it does not run, else an object whose Start is
 # the start time the app saved, or $null when the file is missing.
 function Get-AppRunState {
-    $mutex = Lock-SingleInstance
-    if ($mutex) {
-        Unlock-SingleInstance $mutex
-        return $null
-    }
+    if (-not (Test-InstanceRunning)) { return $null }
     [pscustomobject]@{ Start = (Read-StartTime $script:StartPath) }
 }
 
