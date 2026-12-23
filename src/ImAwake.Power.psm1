@@ -5,7 +5,17 @@
 
 Set-StrictMode -Version Latest
 
+Import-Module (Join-Path $PSScriptRoot 'ImAwake.Text.psm1')
+
 $script:PowerThreadId = $null
+# The named power request: powercfg /requests shows its reason text, so the user can see
+# which app keeps the PC awake. SetThreadExecutionState alone shows no name.
+$script:PowerRequest = [IntPtr]::Zero
+$script:ReasonText = [IntPtr]::Zero
+$script:RequestKinds = @{ Display = 0; System = 1 }
+$script:RequestSet = @{ Display = $false; System = $false }
+$script:EsSystem = [uint32]1
+$script:EsDisplay = [uint32]2
 
 function Initialize-Native {
     if ('ImAwake.Native' -as [type]) { return }
@@ -18,6 +28,24 @@ public static extern IntPtr GetStdHandle(int nStdHandle);
 public static extern bool GetConsoleMode(IntPtr hConsoleHandle, out uint lpMode);
 [DllImport("kernel32.dll", SetLastError = true)]
 public static extern bool SetConsoleMode(IntPtr hConsoleHandle, uint dwMode);
+// REASON_CONTEXT with the simple string form (Flags = 1); the union is as large as the detailed form.
+[StructLayout(LayoutKind.Sequential)]
+public struct REASON_CONTEXT { public uint Version; public uint Flags; public IntPtr SimpleReasonString; public uint Pad1; public uint Pad2; public IntPtr Pad3; }
+[DllImport("kernel32.dll", SetLastError = true)]
+public static extern IntPtr PowerCreateRequest(ref REASON_CONTEXT context);
+[DllImport("kernel32.dll", SetLastError = true)]
+public static extern bool PowerSetRequest(IntPtr request, int requestType);
+[DllImport("kernel32.dll", SetLastError = true)]
+public static extern bool PowerClearRequest(IntPtr request, int requestType);
+[DllImport("kernel32.dll", SetLastError = true)]
+public static extern bool CloseHandle(IntPtr handle);
+public static IntPtr CreateRequest(IntPtr reason) {
+    REASON_CONTEXT context = new REASON_CONTEXT();
+    context.Version = 0;
+    context.Flags = 1;
+    context.SimpleReasonString = reason;
+    return PowerCreateRequest(ref context);
+}
 // MOUSEINPUT is the largest union member; without it cbSize is wrong and SendInput fails.
 [StructLayout(LayoutKind.Sequential)]
 public struct MOUSEINPUT { public int dx; public int dy; public uint mouseData; public uint dwFlags; public uint time; public IntPtr dwExtraInfo; }
@@ -48,6 +76,43 @@ public static uint TapKey(ushort vk, out int error) {
 '@
 }
 
+# Mirrors the flags in the named request: system and display. A failure here never stops the
+# app, because SetThreadExecutionState already keeps the PC awake; the name is a bonus.
+function Sync-PowerRequest([uint32]$Flags) {
+    if ($script:PowerRequest -eq [IntPtr]::Zero -and ($Flags -band 3) -eq 0) { return }
+    try {
+        if ($script:PowerRequest -eq [IntPtr]::Zero) {
+            $script:ReasonText = [Runtime.InteropServices.Marshal]::StringToHGlobalUni((Get-AppName))
+            $script:PowerRequest = [ImAwake.Native]::CreateRequest($script:ReasonText)
+            if ($script:PowerRequest -eq [IntPtr]::Zero) { return }
+        }
+        $want = @{
+            System  = (($Flags -band $script:EsSystem) -ne 0)
+            Display = (($Flags -band $script:EsDisplay) -ne 0)
+        }
+        foreach ($kind in @('System', 'Display')) {
+            if ($want[$kind] -eq $script:RequestSet[$kind]) { continue }
+            if ($want[$kind]) { $ok = [ImAwake.Native]::PowerSetRequest($script:PowerRequest, $script:RequestKinds[$kind]) }
+            else { $ok = [ImAwake.Native]::PowerClearRequest($script:PowerRequest, $script:RequestKinds[$kind]) }
+            if ($ok) { $script:RequestSet[$kind] = $want[$kind] }
+        }
+    }
+    catch { }
+}
+
+# Frees the named request at exit. Closing the handle also drops it in Windows.
+function Close-PowerRequest {
+    if ($script:PowerRequest -ne [IntPtr]::Zero) {
+        [ImAwake.Native]::CloseHandle($script:PowerRequest) | Out-Null
+        $script:PowerRequest = [IntPtr]::Zero
+        $script:RequestSet = @{ Display = $false; System = $false }
+    }
+    if ($script:ReasonText -ne [IntPtr]::Zero) {
+        [Runtime.InteropServices.Marshal]::FreeHGlobal($script:ReasonText)
+        $script:ReasonText = [IntPtr]::Zero
+    }
+}
+
 # Sets the flags and gives the flags that were active before the call.
 function Set-PowerState([uint32]$Flags) {
     $threadId = [Threading.Thread]::CurrentThread.ManagedThreadId
@@ -60,6 +125,7 @@ function Set-PowerState([uint32]$Flags) {
         $code = [Runtime.InteropServices.Marshal]::GetLastWin32Error()
         throw ('SetThreadExecutionState(0x{0:X8}) failed with Windows error {1}' -f $Flags, $code)
     }
+    Sync-PowerRequest $Flags
     [uint32]$previous
 }
 
@@ -110,4 +176,4 @@ function Unlock-SingleInstance($Mutex) {
     $Mutex.Dispose()
 }
 
-Export-ModuleMember -Function Lock-SingleInstance, Unlock-SingleInstance, Initialize-Native, Set-PowerState, Send-F15Key, Enable-VirtualTerminal
+Export-ModuleMember -Function Close-PowerRequest, Lock-SingleInstance, Unlock-SingleInstance, Initialize-Native, Set-PowerState, Send-F15Key, Enable-VirtualTerminal

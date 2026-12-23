@@ -27,6 +27,8 @@
     OptionSleep        = 'Empêcher la mise en veille du PC'
     OptionScreen       = 'Garder l''écran allumé'
     OptionKeyPress     = 'Appuyer sur F15 chaque minute (garde les applis de chat actives)'
+    OptionAutoStop     = 'Arrêt automatique (t) : {0}'
+    AutoStopOff        = 'désactivé'
 
     # Titre de la fenêtre. Le symbole devant reste dans le code.
     TitleAwake         = 'Je suis réveillé !'
@@ -76,8 +78,10 @@
     CliUsageWindow     = 'ouvre {app} dans une nouvelle fenêtre'
     CliUsageStatus     = 'indique si {app} s''exécute'
     CliAlreadyRunning  = '{app} s''exécute déjà depuis {0}.'
+    CliAlreadyRunningUnknown = '{app} s''exécute déjà.'
     CliStarted         = '{app} a démarré dans une nouvelle fenêtre.'
     CliRunning         = '{app} s''exécute depuis {0}.'
+    CliRunningUnknown  = '{app} s''exécute.'
     CliNotRunning      = '{app} ne s''exécute pas.'
     CliUnknownArgs     = '{cmd} : arguments inconnus : {0}'
     CliFailed          = '{cmd} a échoué : {0}'

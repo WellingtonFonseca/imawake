@@ -111,6 +111,7 @@ function Get-BodyRows($View) {
         , @(New-Segment "$(Get-Checkbox $true) $(Format-Text $View.Text 'OptionSleep')")
         , @(New-Segment "$(Get-Checkbox $View.Display) $(Format-Text $View.Text 'OptionScreen')")
         , @(New-Segment "$(Get-Checkbox $View.KeyPress) $(Format-Text $View.Text 'OptionKeyPress')")
+        , @(New-Segment "$(Get-Checkbox ($View.AutoStop -gt 0)) $(Format-Text $View.Text 'OptionAutoStop' @($(if ($View.AutoStop -gt 0) { $View.AutoStopText } else { Format-Text $View.Text 'AutoStopOff' })))")
         , $errorRow
     )
 }

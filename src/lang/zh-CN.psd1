@@ -27,6 +27,8 @@
     OptionSleep        = '防止电脑休眠'
     OptionScreen       = '保持屏幕常亮'
     OptionKeyPress     = '每分钟按一次 F15（让聊天应用一直保持在线）'
+    OptionAutoStop     = '自动停止 (t)：{0}'
+    AutoStopOff        = '关'
 
     # 窗口标题。前面的图标留在代码里。
     TitleAwake         = '我醒着！'
@@ -76,8 +78,10 @@
     CliUsageWindow     = '在新窗口中打开 {app}'
     CliUsageStatus     = '显示 {app} 是否在运行'
     CliAlreadyRunning  = '{app} 自 {0} 起已在运行。'
+    CliAlreadyRunningUnknown = '{app} 已在运行。'
     CliStarted         = '{app} 已在新窗口中启动。'
     CliRunning         = '{app} 自 {0} 起在运行。'
+    CliRunningUnknown  = '{app} 在运行。'
     CliNotRunning      = '{app} 未在运行。'
     CliUnknownArgs     = '{cmd}：未知参数：{0}'
     CliFailed          = '{cmd} 失败：{0}'

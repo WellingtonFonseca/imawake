@@ -28,6 +28,8 @@
     OptionSleep        = 'Не давать ПК уснуть'
     OptionScreen       = 'Не выключать экран'
     OptionKeyPress     = 'Нажимать F15 каждую минуту (чаты остаются активными)'
+    OptionAutoStop     = 'Автостоп (t): {0}'
+    AutoStopOff        = 'выкл.'
 
     # Заголовок окна. Значок перед ним остаётся в коде.
     TitleAwake         = 'Я не сплю!'
@@ -77,8 +79,10 @@
     CliUsageWindow     = 'открыть {app} в новом окне'
     CliUsageStatus     = 'показать, работает ли {app}'
     CliAlreadyRunning  = '{app} уже работает с {0}.'
+    CliAlreadyRunningUnknown = '{app} уже работает.'
     CliStarted         = '{app} запущен в новом окне.'
     CliRunning         = '{app} работает с {0}.'
+    CliRunningUnknown  = '{app} работает.'
     CliNotRunning      = '{app} не запущен.'
     CliUnknownArgs     = '{cmd}: неизвестные аргументы: {0}'
     CliFailed          = '{cmd}: сбой: {0}'

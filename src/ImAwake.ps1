@@ -19,13 +19,15 @@ Import-Module (Join-Path $PSScriptRoot 'ImAwake.Launch.psm1') -Force
 Import-Module (Join-Path $PSScriptRoot 'ImAwake.Text.psm1') -Force
 Import-Module (Join-Path $PSScriptRoot 'ImAwake.Language.psm1') -Force
 
-$script:LoopDelayMs = 200
+$script:KeyPollMs = 50
+$script:StartPath = Join-Path $env:LOCALAPPDATA 'ImAwake\started.txt'
 $script:UninstallRequested = $false
 $script:LogPath = Join-Path $env:LOCALAPPDATA 'ImAwake\imawake.log'
 
 function Write-Log([string]$Message) {
     try {
         New-Item -ItemType Directory -Force -Path (Split-Path $script:LogPath) | Out-Null
+        Invoke-LogRotation $script:LogPath | Out-Null
         $line = '{0:yyyy-MM-dd HH:mm:ss} {1}' -f (Get-Date), $Message
         Add-Content -Path $script:LogPath -Value $line -Encoding UTF8
     }
@@ -42,6 +44,10 @@ $script:PressKey = { Send-F15Key }
 
 function Step-State($State, [string]$Action, [long]$NowMs) {
     Invoke-Transition $State $Action $NowMs $script:SetPower $script:Log
+}
+
+function Step-AutoStop($State, [long]$NowMs) {
+    Invoke-AutoStopTick $State $NowMs $script:SetPower $script:Log
 }
 
 function Step-KeyPress($State, [long]$NowMs) {
@@ -65,9 +71,10 @@ function Save-Language([string]$Code) {
 
 # Drains every pending key; gives the new state and whether to quit or uninstall.
 # The mode of this pass picks the key map, because one drain can hold Ctrl+U and then y.
-function Read-Keys($State, [long]$NowMs) {
-    while ([Console]::KeyAvailable) {
-        $action = Get-KeyAction ([Console]::ReadKey($true)) $State.Mode
+# KeyAvailable and ReadKey are the key source; the defaults read the console. A test passes its own.
+function Read-Keys($State, [long]$NowMs, [scriptblock]$KeyAvailable = { [Console]::KeyAvailable }, [scriptblock]$ReadKey = { [Console]::ReadKey($true) }) {
+    while (& $KeyAvailable) {
+        $action = Get-KeyAction (& $ReadKey) $State.Mode
         if ($action -eq 'none') { continue }
         $State = Step-State $State $action $NowMs
         if ($action -eq 'cycle-language') { Save-Language $State.Language }
@@ -75,6 +82,15 @@ function Read-Keys($State, [long]$NowMs) {
         if ($action -eq 'uninstall') { return @{ State = $State; Quit = $true; Uninstall = $true } }
     }
     @{ State = $State; Quit = $false; Uninstall = $false }
+}
+
+# Waits up to DelayMs, in short steps, and returns early on a key: a longer wait while
+# paused saves CPU and the app still answers a key at once.
+function Wait-ForKey([int]$DelayMs) {
+    $watch = [Diagnostics.Stopwatch]::StartNew()
+    while ($watch.ElapsedMilliseconds -lt $DelayMs -and -not [Console]::KeyAvailable) {
+        Start-Sleep -Milliseconds ([math]::Min($script:KeyPollMs, [math]::Max($DelayMs - $watch.ElapsedMilliseconds, 1)))
+    }
 }
 
 # Sets $script:UninstallRequested when the user chose to uninstall. A flag, not a return
@@ -94,9 +110,10 @@ function Start-Loop([bool]$Fancy) {
             $script:UninstallRequested = [bool]$read.Uninstall
             return
         }
+        $state = Step-AutoStop $state $now
         $state = Step-KeyPress $state $now
         Write-Screen $state $now $Fancy
-        Start-Sleep -Milliseconds $script:LoopDelayMs
+        Wait-ForKey (Get-LoopDelayMs $state)
     }
 }
 
@@ -162,6 +179,7 @@ $failure = $null
 try {
     Initialize-Native
     Write-Log 'start'
+    Save-StartTime $script:StartPath (Get-Date)
     Enter-Screen
     Start-Loop $fancy
 }
@@ -169,10 +187,17 @@ catch {
     $failure = $_
 }
 finally {
+    # Each step has its own try: a failed step never skips the ones after it.
     try { Set-PowerState (Get-PowerFlags (New-AwakeState)) | Out-Null }
     catch { Write-Log "release at exit failed: $_" }
-    Unlock-SingleInstance $instance
-    Exit-Screen $saved
+    try { Close-PowerRequest }
+    catch { Write-Log "power request close failed: $_" }
+    try { Remove-Item -Path $script:StartPath -Force -ErrorAction SilentlyContinue }
+    catch { Write-Log "start time file not removed: $_" }
+    try { Unlock-SingleInstance $instance }
+    catch { Write-Log "mutex release failed: $_" }
+    try { Exit-Screen $saved }
+    catch { Write-Log "screen restore failed: $_" }
     Write-Log 'stop'
 }
 if ($failure) {

@@ -29,6 +29,35 @@ function Format-Since([datetime]$StartTime, [datetime]$Now) {
     '{0:yyyy-MM-dd HH:mm}' -f $StartTime
 }
 
+# The app writes its start time here while it runs; the command reads it for "status".
+# Round-trip text, so the time zone and the clock survive the file.
+function Save-StartTime([string]$Path, [datetime]$Time) {
+    New-Item -ItemType Directory -Force -Path (Split-Path $Path) | Out-Null
+    Set-Content -Path $Path -Value $Time.ToString('o') -Encoding ASCII
+}
+
+# Gives the saved start time, or $null when the file is missing or holds no time.
+function Read-StartTime([string]$Path) {
+    try {
+        $text = (Get-Content -Path $Path -ErrorAction Stop | Select-Object -First 1)
+        $time = [datetime]::MinValue
+        if ([datetime]::TryParse([string]$text, [Globalization.CultureInfo]::InvariantCulture, [Globalization.DateTimeStyles]::RoundtripKind, [ref]$time)) {
+            return $time.ToLocalTime()
+        }
+    }
+    catch { }
+    $null
+}
+
+# Moves a log over MaxBytes to Path.old (the older .old file is replaced), so the log
+# never grows without a limit. Gives $true when it rotated.
+function Invoke-LogRotation([string]$Path, [long]$MaxBytes = 1048576) {
+    if (-not (Test-Path $Path)) { return $false }
+    if ((Get-Item $Path).Length -le $MaxBytes) { return $false }
+    Move-Item -Path $Path -Destination "$Path.old" -Force
+    $true
+}
+
 function Resolve-CliAction([string[]]$Arguments) {
     $list = @($Arguments | Where-Object { -not [string]::IsNullOrWhiteSpace($_) })
     if ($list.Count -eq 0) { return 'here' }
@@ -40,4 +69,4 @@ function Resolve-CliAction([string[]]$Arguments) {
     'usage-error'
 }
 
-Export-ModuleMember -Function Get-LaunchArguments, Get-UninstallArguments, Test-AppCommandLine, Format-Since, Resolve-CliAction
+Export-ModuleMember -Function Get-LaunchArguments, Get-UninstallArguments, Test-AppCommandLine, Format-Since, Save-StartTime, Read-StartTime, Invoke-LogRotation, Resolve-CliAction

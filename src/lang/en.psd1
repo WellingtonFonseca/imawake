@@ -26,6 +26,8 @@
     OptionSleep        = 'Keep the PC from sleeping'
     OptionScreen       = 'Keep the screen on'
     OptionKeyPress     = 'Press F15 every minute (keeps chat apps active)'
+    OptionAutoStop     = 'Auto-stop (t): {0}'
+    AutoStopOff        = 'off'
 
     # Window title. The glyph in front stays in code.
     TitleAwake         = 'I''m awake!'
@@ -75,8 +77,10 @@
     CliUsageWindow     = 'open {app} in a new window'
     CliUsageStatus     = 'say whether {app} runs'
     CliAlreadyRunning  = '{app} is already running since {0}.'
+    CliAlreadyRunningUnknown = '{app} is already running.'
     CliStarted         = '{app} started in a new window.'
     CliRunning         = '{app} is running since {0}.'
+    CliRunningUnknown  = '{app} is running.'
     CliNotRunning      = '{app} is not running.'
     CliUnknownArgs     = '{cmd}: unknown arguments: {0}'
     CliFailed          = '{cmd} failed: {0}'

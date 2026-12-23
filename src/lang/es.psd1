@@ -27,6 +27,8 @@
     OptionSleep        = 'Evitar que el PC se suspenda'
     OptionScreen       = 'Mantener la pantalla encendida'
     OptionKeyPress     = 'Pulsar F15 cada minuto (mantiene activas las apps de chat)'
+    OptionAutoStop     = 'Parada automática (t): {0}'
+    AutoStopOff        = 'desactivada'
 
     # Título de la ventana. El símbolo delante queda en el código.
     TitleAwake         = '¡Estoy despierto!'
@@ -76,8 +78,10 @@
     CliUsageWindow     = 'abre {app} en una ventana nueva'
     CliUsageStatus     = 'indica si {app} se está ejecutando'
     CliAlreadyRunning  = '{app} ya se está ejecutando desde {0}.'
+    CliAlreadyRunningUnknown = '{app} ya se está ejecutando.'
     CliStarted         = '{app} se inició en una ventana nueva.'
     CliRunning         = '{app} se está ejecutando desde {0}.'
+    CliRunningUnknown  = '{app} se está ejecutando.'
     CliNotRunning      = '{app} no se está ejecutando.'
     CliUnknownArgs     = '{cmd}: argumentos desconocidos: {0}'
     CliFailed          = '{cmd} falló: {0}'

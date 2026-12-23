@@ -13,8 +13,10 @@ Import-Module (Join-Path $PSScriptRoot 'ImAwake.Launch.psm1') -Force
 Import-Module (Join-Path $PSScriptRoot 'ImAwake.Text.psm1') -Force
 Import-Module (Join-Path $PSScriptRoot 'ImAwake.Language.psm1') -Force
 Import-Module (Join-Path $PSScriptRoot 'ImAwake.Screen.psm1') -Force
+Import-Module (Join-Path $PSScriptRoot 'ImAwake.Power.psm1') -Force
 
 $script:CliArgs = @($args)
+$script:StartPath = Join-Path $env:LOCALAPPDATA 'ImAwake\started.txt'
 $script:AppScript = Join-Path $PSScriptRoot 'ImAwake.ps1'
 $script:PowerShell = Join-Path $env:SystemRoot 'System32\WindowsPowerShell\v1.0\powershell.exe'
 $script:Terminal = Join-Path $env:LOCALAPPDATA 'Microsoft\WindowsApps\wt.exe'
@@ -28,14 +30,22 @@ $script:Text = $script:Language.Tables[$script:Language.Language]
 $script:PreviousEncoding = Use-Utf8Output
 if ($script:Language.PreferenceError) { [Console]::Error.WriteLine("$(Get-CommandName): $($script:Language.PreferenceError)") }
 
-# Gives the start time of the running app, or $null. A process with higher rights has no
-# readable command line; it is skipped and not counted.
-function Get-AppStartTime {
-    $running = @(Get-CimInstance Win32_Process -Filter "Name='powershell.exe'" |
-        Where-Object { $_.ProcessId -ne $PID -and (Test-AppCommandLine $_.CommandLine $script:AppScript) } |
-        Sort-Object CreationDate)
-    if ($running.Count -eq 0) { return $null }
-    $running[0].CreationDate
+# Tells whether the app runs by its mutex (the app holds it while it runs), so an app with
+# higher rights is found too. Gives $null when it does not run, else an object whose Start is
+# the start time the app saved, or $null when the file is missing.
+function Get-AppRunState {
+    $mutex = Lock-SingleInstance
+    if ($mutex) {
+        Unlock-SingleInstance $mutex
+        return $null
+    }
+    [pscustomobject]@{ Start = (Read-StartTime $script:StartPath) }
+}
+
+# The "running" line, with the time when the app saved it.
+function Format-RunLine($RunState, [string]$Key, [string]$UnknownKey) {
+    if ($RunState.Start) { return Format-Text $script:Text $Key @(Format-Since $RunState.Start (Get-Date)) }
+    Format-Text $script:Text $UnknownKey
 }
 
 # The command words stay as they are; the words around them come from the language table.
@@ -55,9 +65,9 @@ function Start-App {
 
 # True (after telling the user) when the app already runs, so no second copy starts.
 function Test-AlreadyRunning {
-    $start = Get-AppStartTime
-    if (-not $start) { return $false }
-    Write-Host (Format-Text $script:Text 'CliAlreadyRunning' @(Format-Since $start (Get-Date)))
+    $state = Get-AppRunState
+    if (-not $state) { return $false }
+    Write-Host (Format-RunLine $state 'CliAlreadyRunning' 'CliAlreadyRunningUnknown')
     $true
 }
 
@@ -67,7 +77,10 @@ function Test-AlreadyRunning {
 function Invoke-Here {
     if (Test-AlreadyRunning) { return 0 }
     $arguments = "-NoProfile -ExecutionPolicy Bypass -File `"$script:AppScript`""
-    $app = Start-Process -FilePath $script:PowerShell -ArgumentList $arguments -NoNewWindow -Wait -PassThru
+    $app = Start-Process -FilePath $script:PowerShell -ArgumentList $arguments -NoNewWindow -PassThru
+    # Reading Handle first keeps the exit code readable (Windows PowerShell 5.1 gives an empty one).
+    $null = $app.Handle
+    $app.WaitForExit()
     $app.ExitCode
 }
 
@@ -79,9 +92,9 @@ function Invoke-Window {
 }
 
 function Invoke-Status {
-    $start = Get-AppStartTime
-    if ($start) {
-        Write-Host (Format-Text $script:Text 'CliRunning' @(Format-Since $start (Get-Date)))
+    $state = Get-AppRunState
+    if ($state) {
+        Write-Host (Format-RunLine $state 'CliRunning' 'CliRunningUnknown')
         return 0
     }
     Write-Host (Format-Text $script:Text 'CliNotRunning')

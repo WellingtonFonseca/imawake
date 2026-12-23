@@ -13,6 +13,8 @@ $script:SpinnerStepMs = 200
 # Under one minute, so chat apps that mark you away after 1 min of idle time never do.
 $script:KeyPressIntervalMs = 59000
 $script:KeyPressErrorPrefix = 'F15 keypress failed: '
+# The auto-stop choices in minutes, in the order the t key cycles them. 0 is off.
+$script:AutoStopChoices = @(0, 30, 60, 120, 240)
 
 # SetThreadExecutionState flags (winbase.h).
 $script:EsContinuous = [uint32]2147483648
@@ -45,6 +47,10 @@ function New-AwakeState {
         AccumulatedMs = [long]0
         ResumedAtMs   = [long]0
         KeyPress      = $false
+        # Minutes of active time after which the app pauses itself; 0 is off.
+        AutoStopMin   = 0
+        # The active time when the choice was made, so a new choice counts from that moment.
+        AutoStopBaseMs = [long]0
         Mode          = 'run'
         CanUninstall  = $false
         # The shell sets the start language and the list the language key cycles through.
@@ -91,6 +97,7 @@ function Stop-AwakeClock($State, [long]$NowMs) {
 function Reset-AwakeClock($State) {
     $next = Copy-AwakeState $State
     $next.AccumulatedMs = [long]0
+    $next.AutoStopBaseMs = [long]0
     $next
 }
 
@@ -126,6 +133,7 @@ function Get-RunKeyAction([ConsoleKeyInfo]$Key) {
         ([ConsoleKey]::D)        { return 'toggle-display' }
         ([ConsoleKey]::F)        { return 'toggle-keypress' }
         ([ConsoleKey]::L)        { return 'cycle-language' }
+        ([ConsoleKey]::T)        { return 'cycle-autostop' }
         ([ConsoleKey]::Q)        { return 'quit' }
         ([ConsoleKey]::Escape)   { return 'quit' }
     }
@@ -159,6 +167,16 @@ function Get-NextState($State, [string]$Action, [long]$NowMs) {
             # A null time makes the first press due at once, as feedback for the user.
             $next.LastKeyMs = $null
             return $next
+        }
+        'cycle-autostop' {
+            $next = Copy-AwakeState $State
+            $index = [array]::IndexOf($script:AutoStopChoices, [int]$State.AutoStopMin)
+            $next.AutoStopMin = $script:AutoStopChoices[($index + 1) % $script:AutoStopChoices.Count]
+            $next.AutoStopBaseMs = Get-ActiveMs $State $NowMs
+            return $next
+        }
+        'auto-stop' {
+            if ($State.Running) { return Reset-AwakeClock (Stop-AwakeClock $State $NowMs) }
         }
         'cycle-language' {
             $next = Copy-AwakeState $State
@@ -199,6 +217,34 @@ function Invoke-Transition($State, [string]$Action, [long]$NowMs, [scriptblock]$
         $kept.Error = "$_"
         return $kept
     }
+}
+
+# True when the auto-stop is on and its time has passed while running.
+function Test-AutoStopDue($State, [long]$NowMs) {
+    if (-not $State.Running -or $State.AutoStopMin -le 0) { return $false }
+    ((Get-ActiveMs $State $NowMs) - $State.AutoStopBaseMs) -ge ($State.AutoStopMin * 60000)
+}
+
+# Pauses through the transition when the auto-stop is due. When the power call fails the
+# state stays running, so the auto-stop turns itself off: it must not retry every loop.
+function Invoke-AutoStopTick($State, [long]$NowMs, [scriptblock]$SetPower, [scriptblock]$Log) {
+    if (-not (Test-AutoStopDue $State $NowMs)) { return $State }
+    & $Log ('auto-stop after {0}' -f (Format-AutoStop $State.AutoStopMin))
+    $next = Invoke-Transition $State 'auto-stop' $NowMs $SetPower $Log
+    if ($next.Running) { $next.AutoStopMin = 0 }
+    $next
+}
+
+# "30min", "1h", "2h": the choices are whole minutes or whole hours.
+function Format-AutoStop([int]$Minutes) {
+    if ($Minutes % 60 -eq 0) { return '{0}h' -f ($Minutes / 60) }
+    '{0}min' -f $Minutes
+}
+
+# How long the loop waits before the next draw: a pause moves nothing but the window size.
+function Get-LoopDelayMs($State) {
+    if ($State.Running) { return 200 }
+    1000
 }
 
 function Test-KeyPressDue($State, [long]$NowMs) {
@@ -307,6 +353,8 @@ function Get-ViewModel($State, [long]$NowMs, [bool]$Fancy, $Text) {
         Running = [bool]$State.Running
         Display = [bool]$State.Display
         KeyPress = [bool]$State.KeyPress
+        AutoStop = [int]$State.AutoStopMin
+        AutoStopText = if ($State.AutoStopMin -gt 0) { Format-AutoStop $State.AutoStopMin } else { '' }
         Mode = $State.Mode
         CanUninstall = [bool]$State.CanUninstall
         Elapsed = Format-Elapsed $activeMs
@@ -322,5 +370,5 @@ function Get-ViewModel($State, [long]$NowMs, [bool]$Fancy, $Text) {
 }
 
 Export-ModuleMember -Function New-AwakeState, Get-ActiveMs, Start-AwakeClock, Stop-AwakeClock,
-    Get-PowerFlags, Get-KeyAction, Get-NextState, Invoke-Transition, Test-KeyPressDue, Invoke-KeyPressTick, Format-Elapsed, Get-WindowTitle,
+    Get-PowerFlags, Get-KeyAction, Get-NextState, Invoke-Transition, Test-KeyPressDue, Invoke-KeyPressTick, Test-AutoStopDue, Invoke-AutoStopTick, Format-AutoStop, Get-LoopDelayMs, Format-Elapsed, Get-WindowTitle,
     Get-HumorLine, Get-SpinnerFrame, Get-DisplayWidth, Format-Column, Get-ViewModel, Get-Glyph

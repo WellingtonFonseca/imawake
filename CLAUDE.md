@@ -49,7 +49,10 @@ It runs in a new Windows Terminal window opened by a desktop shortcut.
 - Write the user PATH through the registry with `DoNotExpandEnvironmentNames`; `[Environment]::SetEnvironmentVariable` expands `%VAR%` and changes the value type.
 - Terminals already open keep the old PATH; Windows Terminal may need every window closed. The WSL shell never sees it.
 - A named mutex `Local\ImAwake` allows one app per session; a second window says so and closes.
-- `Win32_Process.CommandLine` is empty for a process with higher rights; such an app is not found by `imawake status`.
+- `imawake status` and the already-running check test the mutex (no WMI), so an app with higher rights is found too. The app writes its start time to `%LOCALAPPDATA%\ImAwake\started.txt` and removes it at exit; a missing file only means "running, start time unknown".
+- The named power request (`PowerCreateRequest`, reason text = the app name) is why `powercfg /requests` lists ImAwake. `SetThreadExecutionState` stays as well; a failure of the named request is ignored.
+- Auto-stop (`t`): counts active time from the moment of the choice (`AutoStopBaseMs`); a pause resets it. The loop waits 1 s while paused and 200 ms while running, in 50 ms steps that end on a key.
+- The log rotates to `imawake.log.old` above 1 MB.
 - `INPUT` for SendInput must hold the `MOUSEINPUT` union member; a wrong `cbSize` makes SendInput return 0 (error 87).
 - F15 resets the Windows idle timer: with it on, the screen stays on and auto-lock does not happen, even with `d` off.
 - Windows PowerShell 5.1 `Import-Module src\X.psm1` (relative, no `.\`) searches only `PSModulePath`. `install.ps1` resolves `-SourceDir` to a full path first.
