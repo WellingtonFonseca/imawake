@@ -735,6 +735,37 @@ Describe 'Stop at a set time' {
         foreach ($c in '1','2',':','3','4','5','6') { $s = Get-NextState $s "stop-time-char:$c" 0 $wall }
         $s.StopInput | Should Be '12:34'
     }
+    It 'typing two digits adds the colon by itself' {
+        $s = Get-NextState (New-AutoStopState 240) 'cycle-autostop' 0 $wall
+        foreach ($c in '1','8') { $s = Get-NextState $s "stop-time-char:$c" 0 $wall }
+        $s.StopInput | Should Be '18:'
+    }
+    It 'typing the colon after two digits does not double it' {
+        $s = Get-NextState (New-AutoStopState 240) 'cycle-autostop' 0 $wall
+        foreach ($c in '1','8',':','3','0') { $s = Get-NextState $s "stop-time-char:$c" 0 $wall }
+        $s.StopInput | Should Be '18:30'
+    }
+    It 'a typed colon is ignored when the text already has one' {
+        $s = Get-NextState (New-AutoStopState 240) 'cycle-autostop' 0 $wall
+        foreach ($c in '1','8','3',':') { $s = Get-NextState $s "stop-time-char:$c" 0 $wall }
+        $s.StopInput | Should Be '18:3'
+    }
+    It 'a digit typed after Backspace removed the colon puts the colon back' {
+        $s = Get-NextState (New-AutoStopState 240) 'cycle-autostop' 0 $wall
+        foreach ($c in '1','8') { $s = Get-NextState $s "stop-time-char:$c" 0 $wall }
+        $s = Get-NextState $s 'stop-time-back' 0 $wall
+        $s.StopInput | Should Be '18'
+        $s = Get-NextState $s 'stop-time-char:3' 0 $wall
+        $s.StopInput | Should Be '18:3'
+    }
+    It 'a typed digit clears the invalid flag' {
+        $s = Get-NextState (New-AutoStopState 240) 'cycle-autostop' 0 $wall
+        $s = Get-NextState $s 'stop-time-char:9' 0 $wall
+        $s = Get-NextState $s 'stop-time-ok' 0 $wall
+        $s.StopInvalid | Should Be $true
+        $s = Get-NextState $s 'stop-time-char:1' 0 $wall
+        $s.StopInvalid | Should Be $false
+    }
     It 'cycle with a stop time set goes back to off' {
         $s = Set-StopAt (New-RunningState 0) '18:00' $wall
         $s = Get-NextState $s 'cycle-autostop' 0 $wall
