@@ -212,8 +212,8 @@ function Get-NextState($State, [string]$Action, [long]$NowMs, [datetime]$Wall = 
             }
             elseif ($index -eq $script:AutoStopChoices.Count - 1) {
                 # After the last fixed choice comes "until HH:mm", typed in the window.
-                # The 4h countdown stays on (same base) so Esc gives it back; Enter turns it into the stop time.
-                $next.AutoStopBaseMs = $State.AutoStopBaseMs
+                # The countdown ends here: Esc leaves auto-stop off, so t always has a way back to off.
+                $next.AutoStopMin = 0
                 $next.Mode = 'stop-time'
                 $next.StopInput = ''
                 $next.StopInvalid = $false
