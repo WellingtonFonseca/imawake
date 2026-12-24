@@ -789,16 +789,16 @@ Describe 'Stop at a set time' {
         $v.AutoStop | Should Be 1
         $v.AutoStopText | Should Match '__'
     }
-    It 'Esc from the stop-time prompt gives the 4h countdown back' {
+    It 'Esc from the stop-time prompt leaves auto-stop off' {
         # Arrange
         $s = Get-NextState (New-AutoStopState 240) 'cycle-autostop' 0 $wall
         # Act
         $s = Get-NextState $s 'stop-time-cancel' 0 $wall
         # Assert
         $s.Mode | Should Be 'run'
-        $s.AutoStopMin | Should Be 240
+        $s.AutoStopMin | Should Be 0
         $s.StopAt | Should Be $null
-        (Get-ViewModel $s 0 $false $text).AutoStop | Should Be 240
+        (Get-ViewModel $s 0 $false $text).AutoStop | Should Be 0
     }
     It 'Enter with a valid time swaps the countdown for the stop time' {
         # Arrange
