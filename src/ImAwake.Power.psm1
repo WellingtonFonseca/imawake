@@ -43,12 +43,25 @@ public static extern bool PowerSetRequest(IntPtr request, int requestType);
 public static extern bool PowerClearRequest(IntPtr request, int requestType);
 [DllImport("kernel32.dll", SetLastError = true)]
 public static extern bool CloseHandle(IntPtr handle);
-public static IntPtr CreateRequest(IntPtr reason) {
+// The three wrappers read the error code here, because PowerShell work after the call can overwrite it.
+public static IntPtr CreateRequest(IntPtr reason, out int error) {
     REASON_CONTEXT context = new REASON_CONTEXT();
     context.Version = 0;
     context.Flags = 1;
     context.SimpleReasonString = reason;
-    return PowerCreateRequest(ref context);
+    IntPtr handle = PowerCreateRequest(ref context);
+    error = Marshal.GetLastWin32Error();
+    return handle;
+}
+public static bool SetRequest(IntPtr request, int requestType, out int error) {
+    bool ok = PowerSetRequest(request, requestType);
+    error = Marshal.GetLastWin32Error();
+    return ok;
+}
+public static bool ClearRequest(IntPtr request, int requestType, out int error) {
+    bool ok = PowerClearRequest(request, requestType);
+    error = Marshal.GetLastWin32Error();
+    return ok;
 }
 // MOUSEINPUT is the largest union member; without it cbSize is wrong and SendInput fails.
 [StructLayout(LayoutKind.Sequential)]
@@ -90,10 +103,10 @@ function Sync-PowerRequest([uint32]$Flags) {
             if ($script:ReasonText -eq [IntPtr]::Zero) {
                 $script:ReasonText = [Runtime.InteropServices.Marshal]::StringToHGlobalUni((Get-AppName))
             }
-            $handle = [ImAwake.Native]::CreateRequest($script:ReasonText)
+            $code = 0
+            $handle = [ImAwake.Native]::CreateRequest($script:ReasonText, [ref]$code)
             # Failure gives 0 or INVALID_HANDLE_VALUE (-1).
             if ($handle -eq [IntPtr]::Zero -or $handle -eq [IntPtr]::new(-1)) {
-                $code = [Runtime.InteropServices.Marshal]::GetLastWin32Error()
                 $script:RequestFailed = $true
                 $script:RequestError = "power request not created (Windows error $code); only the thread state keeps the PC awake"
                 return
@@ -106,10 +119,10 @@ function Sync-PowerRequest([uint32]$Flags) {
         }
         foreach ($kind in @('System', 'Display')) {
             if ($want[$kind] -eq $script:RequestSet[$kind]) { continue }
-            if ($want[$kind]) { $ok = [ImAwake.Native]::PowerSetRequest($script:PowerRequest, $script:RequestKinds[$kind]) }
-            else { $ok = [ImAwake.Native]::PowerClearRequest($script:PowerRequest, $script:RequestKinds[$kind]) }
+            $code = 0
+            if ($want[$kind]) { $ok = [ImAwake.Native]::SetRequest($script:PowerRequest, $script:RequestKinds[$kind], [ref]$code) }
+            else { $ok = [ImAwake.Native]::ClearRequest($script:PowerRequest, $script:RequestKinds[$kind], [ref]$code) }
             if ($ok) { $script:RequestSet[$kind] = $want[$kind]; continue }
-            $code = [Runtime.InteropServices.Marshal]::GetLastWin32Error()
             Stop-PowerRequest "power request $kind change failed (Windows error $code)"
             return
         }
@@ -124,9 +137,6 @@ function Stop-PowerRequest([string]$Reason) {
     $script:RequestError = "$Reason; only the thread state keeps the PC awake"
     try { Close-PowerRequest } catch { $script:RequestError += "; close failed: $_" }
 }
-
-# The reason the named request failed, or $null.
-function Get-PowerRequestError { $script:RequestError }
 
 # Gives the error once and forgets it, so the caller logs it the moment it happens.
 function Read-PowerRequestError { $e = $script:RequestError; $script:RequestError = $null; $e }
@@ -221,4 +231,4 @@ function Unlock-SingleInstance($Mutex) {
     $Mutex.Dispose()
 }
 
-Export-ModuleMember -Function Close-PowerRequest, Get-PowerRequestError, Lock-SingleInstance, Test-InstanceRunning, Unlock-SingleInstance, Initialize-Native, Set-PowerState, Send-F15Key, Enable-VirtualTerminal
+Export-ModuleMember -Function Close-PowerRequest, Read-PowerRequestError, Lock-SingleInstance, Test-InstanceRunning, Unlock-SingleInstance, Initialize-Native, Set-PowerState, Send-F15Key, Enable-VirtualTerminal
