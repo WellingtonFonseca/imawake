@@ -328,8 +328,7 @@ function Add-StopTimeChar($State, [string]$Char) {
     $next = Copy-AwakeState $State
     $text = $State.StopInput
     if ($Char -eq ':') {
-        if ($text.Contains(':')) { return $State }
-        $text += $Char
+        if (-not $text.Contains(':')) { $text += $Char }
     } else {
         if ($text.Length -eq 2 -and -not $text.Contains(':')) { $text += ':' }
         $text += $Char
