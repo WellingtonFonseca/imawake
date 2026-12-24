@@ -644,7 +644,7 @@ Describe 'Auto-stop timer' {
         $s = New-AutoStopState 120
         $v = Get-ViewModel $s 0 $false $text
         $v.AutoStop | Should Be 120
-        $v.AutoStopText | Should Be '2h'
+        $v.AutoStopText.Trim() | Should Be (Format-Elapsed (120 * 60000))
     }
     It 'waits 200 ms while running and 1 s while paused' {
         Get-LoopDelayMs (New-RunningState 0) | Should Be 200
@@ -781,5 +781,55 @@ Describe 'Stop at a set time' {
     It 'shows the stop time in the view model' {
         $s = Set-StopAt (New-RunningState 0) '18:00' $wall
         (Get-ViewModel $s 0 $false $text).AutoStopText | Should Match '18:00'
+    }
+}
+
+
+Describe 'Auto-stop countdown and smart t key' {
+    It 'counts down the time left in the view model as the clock runs' {
+        # Arrange
+        $s = New-AutoStopState 60
+        # Act
+        $v = Get-ViewModel $s (25 * 60000) $false $text
+        # Assert
+        $v.AutoStopText.Trim() | Should Be (Format-Elapsed (35 * 60000))
+    }
+    It 'rounds the countdown up and shows seconds under a minute' {
+        $s = New-AutoStopState 30
+        $a = (Get-ViewModel $s 1 $false $text).AutoStopText.Trim()
+        $b = (Get-ViewModel $s (30 * 60000 - 30000) $false $text).AutoStopText.Trim()
+        $a | Should Be (Format-Elapsed (30 * 60000))
+        $b | Should Be '30s'
+    }
+    It 'pads the countdown to a fixed width so the box does not move' {
+        $short = (Get-ViewModel (New-AutoStopState 30) 0 $false $text).AutoStopText
+        $long = (Get-ViewModel (New-AutoStopState 240) 0 $false $text).AutoStopText
+        $short.Length | Should Be $long.Length
+    }
+    It 'jumps to 1h when t is pressed with 35 min left of a 1h timer' {
+        $s = New-AutoStopState 60
+        $next = Get-NextState $s 'cycle-autostop' (25 * 60000)
+        $next.AutoStopMin | Should Be 60
+    }
+    It 'jumps to 30min when t is pressed with 24 min left of a 1h timer' {
+        $s = New-AutoStopState 60
+        $next = Get-NextState $s 'cycle-autostop' (36 * 60000)
+        $next.AutoStopMin | Should Be 30
+    }
+    It 'restarts the countdown from the new choice after the jump' {
+        $next = Get-NextState (New-AutoStopState 60) 'cycle-autostop' (36 * 60000)
+        $v = Get-ViewModel $next (36 * 60000) $false $text
+        $v.AutoStopText.Trim() | Should Be (Format-Elapsed (30 * 60000))
+    }
+    It 'advances the plain cycle on a quick double press' {
+        $next = Get-NextState (New-AutoStopState 30) 'cycle-autostop' 1000
+        $next.AutoStopMin | Should Be 60
+    }
+    It 'keeps the plain cycle from the last choice back to off' {
+        $next = Get-NextState (New-AutoStopState 240) 'cycle-autostop' (3 * 3600000)
+        $next.AutoStopMin | Should Be 0
+    }
+    It 'shows no countdown when the timer is off' {
+        (Get-ViewModel (New-RunningState 0) 5000 $false $text).AutoStopText | Should Be ''
     }
 }
