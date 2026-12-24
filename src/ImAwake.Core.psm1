@@ -196,7 +196,12 @@ function Get-NextState($State, [string]$Action, [long]$NowMs, [datetime]$Wall = 
             $next = Copy-AwakeState $State
             $index = [array]::IndexOf($script:AutoStopChoices, [int]$State.AutoStopMin)
             $next.AutoStopBaseMs = Get-ActiveMs $State $NowMs
-            if ($State.StopAt) {
+            $nearest = Get-NearestAutoStopChoice $State $NowMs
+            if ($nearest -gt 0) {
+                # A countdown is on: jump to the smallest choice above the time left.
+                $next.AutoStopMin = $nearest
+            }
+            elseif ($State.StopAt) {
                 # After "until": back to off.
                 $next.StopAt = $null
                 $next.AutoStopMin = 0
@@ -283,6 +288,24 @@ function Invoke-Transition($State, [string]$Action, [long]$NowMs, [scriptblock]$
         $kept.Error = "$_"
         return $kept
     }
+}
+
+# The auto-stop time left in ms: 0 when it is off or an until-time is set.
+function Get-AutoStopRemainingMs($State, [long]$NowMs) {
+    if ($State.StopAt -or $State.AutoStopMin -le 0) { return [long]0 }
+    [long][math]::Max(0, $State.AutoStopMin * 60000 - ((Get-ActiveMs $State $NowMs) - $State.AutoStopBaseMs))
+}
+
+# The smallest choice strictly above the time left, or 0 when the cycle moves on as usual
+# (no countdown, the last choice is set, or the time left is above the largest choice).
+function Get-NearestAutoStopChoice($State, [long]$NowMs) {
+    if ($State.StopAt -or $State.AutoStopMin -le 0) { return 0 }
+    if ($State.AutoStopMin -eq $script:AutoStopChoices[-1]) { return 0 }
+    $left = Get-AutoStopRemainingMs $State $NowMs
+    foreach ($choice in $script:AutoStopChoices) {
+        if ($choice -gt 0 -and $choice * 60000 -gt $left) { return [int]$choice }
+    }
+    0
 }
 
 # True when the auto-stop is on and its time has passed while running.
@@ -474,7 +497,7 @@ function Get-ViewModel($State, [long]$NowMs, [bool]$Fancy, $Text) {
         Display = [bool]$State.Display
         KeyPress = [bool]$State.KeyPress
         AutoStop = if ($State.StopAt) { 1 } else { [int]$State.AutoStopMin }
-        AutoStopText = if ($State.StopAt) { Format-Text $Text 'AutoStopUntil' @(('{0:HH:mm}' -f $State.StopAt)) } elseif ($State.AutoStopMin -gt 0) { Format-AutoStop $State.AutoStopMin } else { '' }
+        AutoStopText = if ($State.StopAt) { Format-Text $Text 'AutoStopUntil' @(('{0:HH:mm}' -f $State.StopAt)) } elseif ($State.AutoStopMin -gt 0) { Format-Elapsed (Get-AutoStopRemainingMs $State $NowMs) } else { '' }
         StopInput = [string]$State.StopInput
         StopInvalid = [bool]$State.StopInvalid
         Mode = $State.Mode
