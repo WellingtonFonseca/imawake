@@ -651,3 +651,104 @@ Describe 'Auto-stop timer' {
         Get-LoopDelayMs (Stop-AwakeClock (New-RunningState 0) 10) | Should Be 1000
     }
 }
+
+Describe 'Stop at a set time' {
+    $wall = [datetime]'2026-12-24 10:00:00'
+    It 'a time later today stops today' {
+        $d = Get-StopDeadline '18:00' $wall
+        $d | Should Be ([datetime]'2026-12-24 18:00:00')
+    }
+    It 'a time already past (or now) stops tomorrow' {
+        Get-StopDeadline '09:30' $wall | Should Be ([datetime]'2026-12-25 09:30:00')
+        Get-StopDeadline '10:00' $wall | Should Be ([datetime]'2026-12-25 10:00:00')
+    }
+    It 'refuses text that is not HH:mm' {
+        foreach ($bad in @('', '25:00', '18:60', '1800', 'ab:cd', '18:0')) {
+            Get-StopDeadline $bad $wall | Should Be $null
+        }
+    }
+    It 'Set-StopAt sets the deadline while running and ignores bad text' {
+        $s = New-RunningState 0
+        (Set-StopAt $s '18:00' $wall).StopAt | Should Be ([datetime]'2026-12-24 18:00:00')
+        (Set-StopAt $s 'xx' $wall).StopAt | Should Be $null
+    }
+    It 'Set-StopAt does nothing while paused' {
+        $p = Stop-AwakeClock (New-RunningState 0) 10
+        (Set-StopAt $p '18:00' $wall).StopAt | Should Be $null
+    }
+    It 'is due only at or after the stop time' {
+        $s = Set-StopAt (New-RunningState 0) '18:00' $wall
+        Test-StopAtDue $s ([datetime]'2026-12-24 17:59:59') | Should Be $false
+        Test-StopAtDue $s ([datetime]'2026-12-24 18:00:00') | Should Be $true
+    }
+    It 'is never due without a stop time or when paused' {
+        Test-StopAtDue (New-RunningState 0) ([datetime]'2030-01-01') | Should Be $false
+        $s = Set-StopAt (New-RunningState 0) '18:00' $wall
+        $p = Stop-AwakeClock $s 10
+        Test-StopAtDue $p ([datetime]'2030-01-01') | Should Be $false
+    }
+    It 'pauses through the transition when due and clears the stop time' {
+        $s = Set-StopAt (New-RunningState 0) '18:00' $wall
+        $calls, $setPower = New-Recorder
+        $next = Invoke-StopAtTick $s 1000 ([datetime]'2026-12-24 18:00:00') $setPower $noLog
+        $next.Running | Should Be $false
+        $calls.Count | Should BeGreaterThan 0
+    }
+    It 'does nothing before the stop time' {
+        $s = Set-StopAt (New-RunningState 0) '18:00' $wall
+        $next = Invoke-StopAtTick $s 1000 ([datetime]'2026-12-24 17:00:00') { } $noLog
+        $next.Running | Should Be $true
+        $next.StopAt | Should Be ([datetime]'2026-12-24 18:00:00')
+    }
+    It 'turns the stop time off when the power call fails, so it never retries' {
+        $s = Set-StopAt (New-RunningState 0) '18:00' $wall
+        $due = [datetime]'2026-12-24 18:00:00'
+        $next = Invoke-StopAtTick $s 1000 $due { throw 'blocked' } $noLog
+        $next.StopAt | Should Be $null
+        Test-StopAtDue $next $due.AddMinutes(1) | Should Be $false
+    }
+    It 'cycle past the last fixed choice opens the time entry; typing and Enter set the stop time' {
+        $s = New-AutoStopState 240
+        $s = Get-NextState $s 'cycle-autostop' 0 $wall
+        $s.Mode | Should Be 'stop-time'
+        foreach ($c in '1','8',':','3','0') { $s = Get-NextState $s "stop-time-char:$c" 0 $wall }
+        $s = Get-NextState $s 'stop-time-ok' 0 $wall
+        $s.Mode | Should Be 'run'
+        $s.StopAt | Should Be ([datetime]'2026-12-24 18:30:00')
+    }
+    It 'Enter with invalid text keeps the entry open and flags it' {
+        $s = Get-NextState (New-AutoStopState 240) 'cycle-autostop' 0 $wall
+        $s = Get-NextState $s 'stop-time-char:9' 0 $wall
+        $s = Get-NextState $s 'stop-time-ok' 0 $wall
+        $s.Mode | Should Be 'stop-time'
+        $s.StopInvalid | Should Be $true
+        $s.StopAt | Should Be $null
+    }
+    It 'Esc cancels the entry without a stop time' {
+        $s = Get-NextState (New-AutoStopState 240) 'cycle-autostop' 0 $wall
+        $s = Get-NextState $s 'stop-time-cancel' 0 $wall
+        $s.Mode | Should Be 'run'
+        $s.StopAt | Should Be $null
+    }
+    It 'the entry holds at most 5 characters' {
+        $s = Get-NextState (New-AutoStopState 240) 'cycle-autostop' 0 $wall
+        foreach ($c in '1','2',':','3','4','5','6') { $s = Get-NextState $s "stop-time-char:$c" 0 $wall }
+        $s.StopInput | Should Be '12:34'
+    }
+    It 'cycle with a stop time set goes back to off' {
+        $s = Set-StopAt (New-RunningState 0) '18:00' $wall
+        $s = Get-NextState $s 'cycle-autostop' 0 $wall
+        $s.StopAt | Should Be $null
+        $s.AutoStopMin | Should Be 0
+    }
+    It 'cycle past the last choice while paused goes back to off and opens no entry' {
+        $p = Stop-AwakeClock (New-AutoStopState 240) 10
+        $p = Get-NextState $p 'cycle-autostop' 20 $wall
+        $p.Mode | Should Be 'run'
+        $p.AutoStopMin | Should Be 0
+    }
+    It 'shows the stop time in the view model' {
+        $s = Set-StopAt (New-RunningState 0) '18:00' $wall
+        (Get-ViewModel $s 0 $false $text).AutoStopText | Should Match '18:00'
+    }
+}

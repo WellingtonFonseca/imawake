@@ -136,3 +136,32 @@ Describe 'Invoke-LogRotation' {
         Invoke-LogRotation (Join-Path $dir 'none.log') | Should Be $false
     }
 }
+
+Describe 'CLI stop time' {
+    $cases = @(
+        @{ Words = @('until', '18:00'); Action = 'here' },
+        @{ Words = @('UNTIL', '9:05'); Action = 'here' },
+        @{ Words = @('ate', '18:00'); Action = 'here' },
+        @{ Words = @(('at' + [char]0x00E9), '18:00'); Action = 'here' },
+        @{ Words = @('window', 'until', '18:00'); Action = 'window' },
+        @{ Words = @('until'); Action = 'usage-error' },
+        @{ Words = @('until', '25:00'); Action = 'usage-error' },
+        @{ Words = @('until', '18'); Action = 'usage-error' },
+        @{ Words = @('until', '18:00', 'now'); Action = 'usage-error' },
+        @{ Words = @('status', 'until', '18:00'); Action = 'usage-error' },
+        @{ Words = @('help', 'until', '18:00'); Action = 'usage-error' }
+    )
+    It 'maps <Words> to <Action>' -TestCases $cases {
+        param($Words, $Action)
+        Resolve-CliAction $Words | Should Be $Action
+    }
+    It 'gives the stop time of valid arguments and none otherwise' {
+        Resolve-CliStop @('until', '18:00') | Should Be '18:00'
+        Resolve-CliStop @('window', 'until', '07:30') | Should Be '07:30'
+        Resolve-CliStop @('window') | Should Be $null
+        Resolve-CliStop @('until', '99:99') | Should Be $null
+    }
+    It 'passes the stop time to the new window' {
+        Get-LaunchArguments $ps $app '18:00' | Should BeExactly "-w new `"$ps`" -NoProfile -ExecutionPolicy Bypass -File `"$app`" -StopAt 18:00"
+    }
+}
