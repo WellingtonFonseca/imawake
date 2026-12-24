@@ -212,7 +212,8 @@ function Get-NextState($State, [string]$Action, [long]$NowMs, [datetime]$Wall = 
             }
             elseif ($index -eq $script:AutoStopChoices.Count - 1) {
                 # After the last fixed choice comes "until HH:mm", typed in the window.
-                $next.AutoStopMin = 0
+                # The 4h countdown stays on (same base) so Esc gives it back; Enter turns it into the stop time.
+                $next.AutoStopBaseMs = $State.AutoStopBaseMs
                 $next.Mode = 'stop-time'
                 $next.StopInput = ''
                 $next.StopInvalid = $false
@@ -241,6 +242,7 @@ function Get-NextState($State, [string]$Action, [long]$NowMs, [datetime]$Wall = 
             if (-not $deadline) { $next.StopInvalid = $true; return $next }
             # Only while running: a stop time set while paused would pause again right after the resume.
             if ($State.Running) { $next.StopAt = $deadline }
+            $next.AutoStopMin = 0
             $next.Mode = 'run'
             $next.StopInput = ''
             $next.StopInvalid = $false
@@ -506,8 +508,8 @@ function Get-ViewModel($State, [long]$NowMs, [bool]$Fancy, $Text) {
         Running = [bool]$State.Running
         Display = [bool]$State.Display
         KeyPress = [bool]$State.KeyPress
-        AutoStop = if ($State.StopAt) { 1 } else { [int]$State.AutoStopMin }
-        AutoStopText = if ($State.StopAt) { Format-Text $Text 'AutoStopUntil' @(('{0:HH:mm}' -f $State.StopAt)) } elseif ($State.AutoStopMin -gt 0) { Format-AutoStopLeft (Get-AutoStopRemainingMs $State $NowMs) } else { '' }
+        AutoStop = if ($State.StopAt -or $State.Mode -eq 'stop-time') { 1 } else { [int]$State.AutoStopMin }
+        AutoStopText = if ($State.Mode -eq 'stop-time') { Format-Text $Text 'AutoStopUntil' @($(if ($State.StopInput) { $State.StopInput + '_' } else { '__:__' })) } elseif ($State.StopAt) { Format-Text $Text 'AutoStopUntil' @(('{0:HH:mm}' -f $State.StopAt)) } elseif ($State.AutoStopMin -gt 0) { Format-AutoStopLeft (Get-AutoStopRemainingMs $State $NowMs) } else { '' }
         StopInput = [string]$State.StopInput
         StopInvalid = [bool]$State.StopInvalid
         Mode = $State.Mode
