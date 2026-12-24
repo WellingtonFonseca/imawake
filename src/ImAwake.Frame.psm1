@@ -97,7 +97,7 @@ function Get-StopTimeRows($View) {
     @(
         , @(
             (New-Segment ((Format-Text $View.Text 'StopTimePrompt') + ' ') 'Status'),
-            (New-Segment ($View.StopInput + '_') 'Key'), (New-Segment $sep 'Muted'),
+            (New-Segment ($View.StopInput + '_').PadRight(6, '_') 'Key'), (New-Segment $sep 'Muted'),
             (New-Segment 'enter' 'Key'), (New-Segment (' ' + (Format-Text $View.Text 'StopTimeOk')) 'Muted'), (New-Segment $sep 'Muted'),
             (New-Segment 'esc' 'Key'), (New-Segment (' ' + (Format-Text $View.Text 'StopTimeCancel')) 'Muted')
         )

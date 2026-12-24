@@ -511,7 +511,7 @@ function Get-ViewModel($State, [long]$NowMs, [bool]$Fancy, $Text) {
         Display = [bool]$State.Display
         KeyPress = [bool]$State.KeyPress
         AutoStop = if ($State.StopAt -or $State.Mode -eq 'stop-time') { 1 } else { [int]$State.AutoStopMin }
-        AutoStopText = if ($State.Mode -eq 'stop-time') { Format-Text $Text 'AutoStopUntil' @(($State.StopInput + '_').PadRight(5, '_')) } elseif ($State.StopAt) { Format-Text $Text 'AutoStopUntil' @(('{0:HH:mm}' -f $State.StopAt)) } elseif ($State.AutoStopMin -gt 0) { Format-AutoStopLeft (Get-AutoStopRemainingMs $State $NowMs) } else { '' }
+        AutoStopText = if ($State.Mode -eq 'stop-time') { Format-Text $Text 'AutoStopUntil' @(($State.StopInput + '_').PadRight(6, '_')) } elseif ($State.StopAt) { Format-Text $Text 'AutoStopUntil' @(('{0:HH:mm}' -f $State.StopAt)) } elseif ($State.AutoStopMin -gt 0) { Format-AutoStopLeft (Get-AutoStopRemainingMs $State $NowMs) } else { '' }
         StopInput = [string]$State.StopInput
         StopInvalid = [bool]$State.StopInvalid
         Mode = $State.Mode
