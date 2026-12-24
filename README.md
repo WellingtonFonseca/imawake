@@ -71,6 +71,7 @@ Inside the window:
 | `space` | Pause / resume |
 | `d` | Keep the screen on (on / off) |
 | `f` | Press F15 every 59 s to stay "Available" in chat apps (on / off) |
+| `t` | Auto-stop: off / 30 min / 1 h / 2 h / 4 h / a clock time (`HH:mm`, asked after 4 h) |
 | `l` | Change the language (English, Español, Français, Português, Русский, 中文); ImAwake remembers your choice |
 | `Ctrl+U` | Uninstall ImAwake (asks first: `y` yes, `n` no) |
 | `q`, `Esc` or `Ctrl+C` | Quit — the PC can sleep again |
