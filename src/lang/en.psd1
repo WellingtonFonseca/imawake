@@ -28,6 +28,12 @@
     OptionKeyPress     = 'Press F15 every minute (keeps chat apps active)'
     OptionAutoStop     = 'Auto-stop (t): {0}'
     AutoStopOff        = 'off'
+    AutoStopUntil      = 'until {0}'
+    StopTimePrompt     = 'Stop at (HH:mm):'
+    StopTimeOk         = 'ok'
+    StopTimeCancel     = 'cancel'
+    StopTimeNote       = '24 h clock; a past time means tomorrow'
+    StopTimeInvalid    = 'Not a time. Use HH:mm, e.g. 18:00'
 
     # Window title. The glyph in front stays in code.
     TitleAwake         = 'I''m awake!'
@@ -76,6 +82,7 @@
     CliUsageRun        = 'run {app} in this terminal'
     CliUsageWindow     = 'open {app} in a new window'
     CliUsageStatus     = 'say whether {app} runs'
+    CliUsageUntil      = 'pause at that time (also: until 18:00)'
     CliAlreadyRunning  = '{app} is already running since {0}.'
     CliAlreadyRunningUnknown = '{app} is already running.'
     CliStarted         = '{app} started in a new window.'

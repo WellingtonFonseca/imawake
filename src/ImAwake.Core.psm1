@@ -51,6 +51,11 @@ function New-AwakeState {
         AutoStopMin   = 0
         # The active time when the choice was made, so a new choice counts from that moment.
         AutoStopBaseMs = [long]0
+        # The wall-clock time (datetime) when the app pauses itself, or $null. Set by "until HH:mm".
+        StopAt        = $null
+        # The text typed so far while Mode is 'stop-time', and whether the last Enter was refused.
+        StopInput     = ''
+        StopInvalid   = $false
         Mode          = 'run'
         CanUninstall  = $false
         # The shell sets the start language and the list the language key cycles through.
@@ -98,6 +103,8 @@ function Reset-AwakeClock($State) {
     $next = Copy-AwakeState $State
     $next.AccumulatedMs = [long]0
     $next.AutoStopBaseMs = [long]0
+    # A stop time belongs to the session too: after a pause it would be stale.
+    $next.StopAt = $null
     $next
 }
 
@@ -111,6 +118,18 @@ function Get-PowerFlags($State) {
         $flags = $flags -bor $script:EsDisplayRequired
     }
     [uint32]$flags
+}
+
+# While the stop time is typed: digits, the colon, Backspace, Enter and Esc count; Ctrl+C always quits.
+function Get-StopTimeKeyAction([ConsoleKeyInfo]$Key) {
+    if (($Key.Modifiers -band [ConsoleModifiers]::Control) -ne 0) { return 'none' }
+    switch ($Key.Key) {
+        ([ConsoleKey]::Enter)     { return 'stop-time-ok' }
+        ([ConsoleKey]::Escape)    { return 'stop-time-cancel' }
+        ([ConsoleKey]::Backspace) { return 'stop-time-back' }
+    }
+    if ($Key.KeyChar -match '^[0-9:]$') { return 'stop-time-char:' + $Key.KeyChar }
+    'none'
 }
 
 # While the uninstall question shows, only y, n and Esc count; Ctrl+C always quits.
@@ -141,16 +160,18 @@ function Get-RunKeyAction([ConsoleKeyInfo]$Key) {
 }
 
 # ValidateSet makes an old caller that passes a bool fail, instead of falling back to 'run'.
-function Get-KeyAction([ConsoleKeyInfo]$Key, [ValidateSet('run', 'confirm-uninstall')][string]$Mode = 'run') {
+function Get-KeyAction([ConsoleKeyInfo]$Key, [ValidateSet('run', 'confirm-uninstall', 'stop-time')][string]$Mode = 'run') {
     $ctrl = ($Key.Modifiers -band [ConsoleModifiers]::Control) -ne 0
     if ($ctrl -and $Key.Key -eq [ConsoleKey]::C) { return 'quit' }
     if ($Mode -eq 'confirm-uninstall') { return Get-ConfirmKeyAction $Key }
+    if ($Mode -eq 'stop-time') { return Get-StopTimeKeyAction $Key }
     Get-RunKeyAction $Key
 }
 
 # Gives the state the action asks for. The shell applies its power flags,
 # and keeps the old state when the Windows call fails.
-function Get-NextState($State, [string]$Action, [long]$NowMs) {
+function Get-NextState($State, [string]$Action, [long]$NowMs, [datetime]$Wall = [datetime]::MinValue) {
+    if ($Action -like 'stop-time-char:*') { return Add-StopTimeChar $State $Action.Substring('stop-time-char:'.Length) }
     switch ($Action) {
         'toggle-pause' {
             if ($State.Running) { return Reset-AwakeClock (Stop-AwakeClock $State $NowMs) }
@@ -171,8 +192,45 @@ function Get-NextState($State, [string]$Action, [long]$NowMs) {
         'cycle-autostop' {
             $next = Copy-AwakeState $State
             $index = [array]::IndexOf($script:AutoStopChoices, [int]$State.AutoStopMin)
-            $next.AutoStopMin = $script:AutoStopChoices[($index + 1) % $script:AutoStopChoices.Count]
             $next.AutoStopBaseMs = Get-ActiveMs $State $NowMs
+            if ($State.StopAt) {
+                # After "until": back to off.
+                $next.StopAt = $null
+                $next.AutoStopMin = 0
+            }
+            elseif ($index -eq $script:AutoStopChoices.Count - 1) {
+                # After the last fixed choice comes "until HH:mm", typed in the window.
+                $next.AutoStopMin = 0
+                $next.Mode = 'stop-time'
+                $next.StopInput = ''
+                $next.StopInvalid = $false
+            }
+            else {
+                $next.AutoStopMin = $script:AutoStopChoices[$index + 1]
+            }
+            return $next
+        }
+        'stop-time-back' {
+            $next = Copy-AwakeState $State
+            if ($State.StopInput.Length -gt 0) { $next.StopInput = $State.StopInput.Substring(0, $State.StopInput.Length - 1) }
+            $next.StopInvalid = $false
+            return $next
+        }
+        'stop-time-cancel' {
+            $next = Copy-AwakeState $State
+            $next.Mode = 'run'
+            $next.StopInput = ''
+            $next.StopInvalid = $false
+            return $next
+        }
+        'stop-time-ok' {
+            $deadline = Get-StopDeadline $State.StopInput $Wall
+            $next = Copy-AwakeState $State
+            if (-not $deadline) { $next.StopInvalid = $true; return $next }
+            $next.StopAt = $deadline
+            $next.Mode = 'run'
+            $next.StopInput = ''
+            $next.StopInvalid = $false
             return $next
         }
         'auto-stop' {
@@ -202,8 +260,8 @@ function Get-NextState($State, [string]$Action, [long]$NowMs) {
 # Moves to the next state and applies its power flags through SetPower.
 # When SetPower throws, the old state stays with the error, so the screen
 # never says "awake" while Windows can sleep.
-function Invoke-Transition($State, [string]$Action, [long]$NowMs, [scriptblock]$SetPower, [scriptblock]$Log) {
-    $next = Get-NextState $State $Action $NowMs
+function Invoke-Transition($State, [string]$Action, [long]$NowMs, [scriptblock]$SetPower, [scriptblock]$Log, [datetime]$Wall = [datetime]::MinValue) {
+    $next = Get-NextState $State $Action $NowMs $Wall
     $next.Error = $null
     $flags = Get-PowerFlags $next
     if ($flags -eq (Get-PowerFlags $State)) { return $next }
@@ -232,6 +290,49 @@ function Invoke-AutoStopTick($State, [long]$NowMs, [scriptblock]$SetPower, [scri
     & $Log ('auto-stop after {0}' -f (Format-AutoStop $State.AutoStopMin))
     $next = Invoke-Transition $State 'auto-stop' $NowMs $SetPower $Log
     if ($next.Running) { $next.AutoStopMin = 0 }
+    $next
+}
+
+# The next time of day HH:mm (24 h) on or after Wall: a time that is past or now means tomorrow.
+# Gives $null when Time is not a valid HH:mm.
+function Get-StopDeadline([string]$Time, [datetime]$Wall) {
+    $match = [regex]::Match($Time, '^([01]?[0-9]|2[0-3]):([0-5][0-9])$')
+    if (-not $match.Success) { return $null }
+    $deadline = $Wall.Date.AddHours([int]$match.Groups[1].Value).AddMinutes([int]$match.Groups[2].Value)
+    if ($deadline -le $Wall) { $deadline = $deadline.AddDays(1) }
+    $deadline
+}
+
+# Gives the state with the stop time Time, or the same state when Time is not a valid HH:mm.
+function Set-StopAt($State, [string]$Time, [datetime]$Wall) {
+    $deadline = Get-StopDeadline $Time $Wall
+    if (-not $deadline) { return $State }
+    $next = Copy-AwakeState $State
+    $next.StopAt = $deadline
+    $next
+}
+
+# Adds one typed character; the text holds at most 5 characters (HH:mm).
+function Add-StopTimeChar($State, [string]$Char) {
+    $next = Copy-AwakeState $State
+    if ($State.StopInput.Length -lt 5) { $next.StopInput = $State.StopInput + $Char }
+    $next.StopInvalid = $false
+    $next
+}
+
+# True when a stop time is set, the app runs and the wall clock has reached it.
+function Test-StopAtDue($State, [datetime]$Wall) {
+    if (-not $State.Running -or -not $State.StopAt) { return $false }
+    $Wall -ge $State.StopAt
+}
+
+# Pauses through the transition when the stop time is due. Like the auto-stop, a failed power
+# call turns the stop time off, so it never retries every loop.
+function Invoke-StopAtTick($State, [long]$NowMs, [datetime]$Wall, [scriptblock]$SetPower, [scriptblock]$Log) {
+    if (-not (Test-StopAtDue $State $Wall)) { return $State }
+    & $Log ('stop time {0:HH:mm} reached' -f $State.StopAt)
+    $next = Invoke-Transition $State 'auto-stop' $NowMs $SetPower $Log
+    if ($next.Running) { $next.StopAt = $null }
     $next
 }
 
@@ -353,8 +454,10 @@ function Get-ViewModel($State, [long]$NowMs, [bool]$Fancy, $Text) {
         Running = [bool]$State.Running
         Display = [bool]$State.Display
         KeyPress = [bool]$State.KeyPress
-        AutoStop = [int]$State.AutoStopMin
-        AutoStopText = if ($State.AutoStopMin -gt 0) { Format-AutoStop $State.AutoStopMin } else { '' }
+        AutoStop = if ($State.StopAt) { 1 } else { [int]$State.AutoStopMin }
+        AutoStopText = if ($State.StopAt) { Format-Text $Text 'AutoStopUntil' @(('{0:HH:mm}' -f $State.StopAt)) } elseif ($State.AutoStopMin -gt 0) { Format-AutoStop $State.AutoStopMin } else { '' }
+        StopInput = [string]$State.StopInput
+        StopInvalid = [bool]$State.StopInvalid
         Mode = $State.Mode
         CanUninstall = [bool]$State.CanUninstall
         Elapsed = Format-Elapsed $activeMs
@@ -370,5 +473,5 @@ function Get-ViewModel($State, [long]$NowMs, [bool]$Fancy, $Text) {
 }
 
 Export-ModuleMember -Function New-AwakeState, Get-ActiveMs, Start-AwakeClock, Stop-AwakeClock,
-    Get-PowerFlags, Get-KeyAction, Get-NextState, Invoke-Transition, Test-KeyPressDue, Invoke-KeyPressTick, Test-AutoStopDue, Invoke-AutoStopTick, Format-AutoStop, Get-LoopDelayMs, Format-Elapsed, Get-WindowTitle,
+    Get-PowerFlags, Get-KeyAction, Get-NextState, Invoke-Transition, Test-KeyPressDue, Invoke-KeyPressTick, Test-AutoStopDue, Invoke-AutoStopTick, Get-StopDeadline, Set-StopAt, Test-StopAtDue, Invoke-StopAtTick, Format-AutoStop, Get-LoopDelayMs, Format-Elapsed, Get-WindowTitle,
     Get-HumorLine, Get-SpinnerFrame, Get-DisplayWidth, Format-Column, Get-ViewModel, Get-Glyph

@@ -4,7 +4,9 @@
 
 param(
     # Plain ASCII frame for a console font without the box and emoji glyphs.
-    [switch]$Plain
+    [switch]$Plain,
+    # HH:mm (24 h): the app pauses itself at that time; a past time means tomorrow.
+    [string]$StopAt = ''
 )
 
 Set-StrictMode -Version Latest
@@ -48,12 +50,17 @@ $script:SetPower = {
 $script:Log = { param($Message) Write-Log $Message }
 $script:PressKey = { Send-F15Key }
 
+# The wall clock is read here and passed in, so Core never reads it.
 function Step-State($State, [string]$Action, [long]$NowMs) {
-    Invoke-Transition $State $Action $NowMs $script:SetPower $script:Log
+    Invoke-Transition $State $Action $NowMs $script:SetPower $script:Log (Get-Date)
 }
 
 function Step-AutoStop($State, [long]$NowMs) {
     Invoke-AutoStopTick $State $NowMs $script:SetPower $script:Log
+}
+
+function Step-StopAt($State, [long]$NowMs) {
+    Invoke-StopAtTick $State $NowMs (Get-Date) $script:SetPower $script:Log
 }
 
 function Step-KeyPress($State, [long]$NowMs) {
@@ -108,6 +115,12 @@ function Start-Loop([bool]$Fancy) {
     $initial.Language = $script:Language.Language
     $initial.Languages = $script:Language.Available
     $state = Step-State $initial 'toggle-pause' 0
+    if ($StopAt) {
+        $withStop = Set-StopAt $state $StopAt (Get-Date)
+        if ($withStop.StopAt) { Write-Log ('stop time {0:HH:mm}' -f $withStop.StopAt) }
+        else { Write-Log "stop time '$StopAt' ignored: not HH:mm" }
+        $state = $withStop
+    }
     while ($true) {
         $now = $clock.ElapsedMilliseconds
         $read = Read-Keys $state $now
@@ -117,6 +130,7 @@ function Start-Loop([bool]$Fancy) {
             return
         }
         $state = Step-AutoStop $state $now
+        $state = Step-StopAt $state $now
         $state = Step-KeyPress $state $now
         Write-Screen $state $now $Fancy
         Wait-ForKey (Get-LoopDelayMs $state)

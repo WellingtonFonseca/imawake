@@ -29,6 +29,12 @@
     OptionKeyPress     = 'Pulsar F15 cada minuto (mantiene activas las apps de chat)'
     OptionAutoStop     = 'Parada automática (t): {0}'
     AutoStopOff        = 'desactivada'
+    AutoStopUntil      = 'hasta {0}'
+    StopTimePrompt     = 'Parar a las (HH:mm):'
+    StopTimeOk         = 'ok'
+    StopTimeCancel     = 'cancelar'
+    StopTimeNote       = 'reloj de 24 h; una hora pasada vale para mañana'
+    StopTimeInvalid    = 'Hora no válida. Usa HH:mm, p. ej. 18:00'
 
     # Título de la ventana. El símbolo delante queda en el código.
     TitleAwake         = '¡Estoy despierto!'
@@ -77,6 +83,7 @@
     CliUsageRun        = 'ejecuta {app} en este terminal'
     CliUsageWindow     = 'abre {app} en una ventana nueva'
     CliUsageStatus     = 'indica si {app} se está ejecutando'
+    CliUsageUntil      = 'pausar a esa hora (también: until 18:00)'
     CliAlreadyRunning  = '{app} ya se está ejecutando desde {0}.'
     CliAlreadyRunningUnknown = '{app} ya se está ejecutando.'
     CliStarted         = '{app} se inició en una ventana nueva.'

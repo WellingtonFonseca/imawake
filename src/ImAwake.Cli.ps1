@@ -2,6 +2,7 @@
 #   imawake          runs ImAwake in this terminal, or says it already runs
 #   imawake window   opens ImAwake in a new window, or says it already runs
 #   imawake status   says whether ImAwake runs
+#   imawake until 18:00 (or "até 18:00"; also with window)   pauses itself at that time
 # Exit codes: 0 ok / running, 1 not running, 2 wrong arguments, 3 failure.
 # No param() block: with -File an unknown -switch would be a binding error with the wrong exit code.
 
@@ -50,13 +51,14 @@ function Show-Usage {
     Write-Host ((Format-Column (Format-Text $script:Text 'CliUsage') 7) + (Format-Column $cmd 17) + (Format-Text $script:Text 'CliUsageRun'))
     Write-Host ((Format-Column '' 7) + (Format-Column "$cmd window" 17) + (Format-Text $script:Text 'CliUsageWindow'))
     Write-Host ((Format-Column '' 7) + (Format-Column "$cmd status" 17) + (Format-Text $script:Text 'CliUsageStatus'))
+    Write-Host ((Format-Column '' 7) + (Format-Column "$cmd until HH:mm" 17) + (Format-Text $script:Text 'CliUsageUntil'))
 }
 
 function Start-App {
     if (-not (Test-Path $script:Terminal)) {
         throw (Format-Text $script:Text 'CliNoTerminal' @($script:Terminal))
     }
-    Start-Process -FilePath $script:Terminal -ArgumentList (Get-LaunchArguments $script:PowerShell $script:AppScript)
+    Start-Process -FilePath $script:Terminal -ArgumentList (Get-LaunchArguments $script:PowerShell $script:AppScript (Resolve-CliStop $script:CliArgs))
 }
 
 # True (after telling the user) when the app already runs, so no second copy starts.
@@ -73,6 +75,8 @@ function Test-AlreadyRunning {
 function Invoke-Here {
     if (Test-AlreadyRunning) { return 0 }
     $arguments = "-NoProfile -ExecutionPolicy Bypass -File `"$script:AppScript`""
+    $stop = Resolve-CliStop $script:CliArgs
+    if ($stop) { $arguments += " -StopAt $stop" }
     $app = Start-Process -FilePath $script:PowerShell -ArgumentList $arguments -NoNewWindow -PassThru
     # Reading Handle first keeps the exit code readable (Windows PowerShell 5.1 gives an empty one).
     $null = $app.Handle

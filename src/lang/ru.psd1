@@ -30,6 +30,12 @@
     OptionKeyPress     = 'Нажимать F15 каждую минуту (чаты остаются активными)'
     OptionAutoStop     = 'Автостоп (t): {0}'
     AutoStopOff        = 'выкл.'
+    AutoStopUntil      = 'до {0}'
+    StopTimePrompt     = 'Остановить в (ЧЧ:мм):'
+    StopTimeOk         = 'ок'
+    StopTimeCancel     = 'отмена'
+    StopTimeNote       = '24-часовой формат; прошедшее время означает завтра'
+    StopTimeInvalid    = 'Неверное время. Формат ЧЧ:мм, например 18:00'
 
     # Заголовок окна. Значок перед ним остаётся в коде.
     TitleAwake         = 'Я не сплю!'
@@ -78,6 +84,7 @@
     CliUsageRun        = 'запустить {app} в этом терминале'
     CliUsageWindow     = 'открыть {app} в новом окне'
     CliUsageStatus     = 'показать, работает ли {app}'
+    CliUsageUntil      = 'поставить на паузу в это время (также: until 18:00)'
     CliAlreadyRunning  = '{app} уже работает с {0}.'
     CliAlreadyRunningUnknown = '{app} уже работает.'
     CliStarted         = '{app} запущен в новом окне.'

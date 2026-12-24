@@ -90,6 +90,21 @@ function Get-ConfirmRows($Text) {
     )
 }
 
+# The two last rows of the box while the stop time is typed.
+function Get-StopTimeRows($View) {
+    $sep = '  {0}  ' -f (Get-Glyph 0x00B7)
+    $second = if ($View.StopInvalid) { New-Segment (Format-Text $View.Text 'StopTimeInvalid') 'Error' } else { New-Segment (Format-Text $View.Text 'StopTimeNote') 'Muted' }
+    @(
+        , @(
+            (New-Segment ((Format-Text $View.Text 'StopTimePrompt') + ' ') 'Status'),
+            (New-Segment ($View.StopInput + '_') 'Key'), (New-Segment $sep 'Muted'),
+            (New-Segment 'enter' 'Key'), (New-Segment (' ' + (Format-Text $View.Text 'StopTimeOk')) 'Muted'), (New-Segment $sep 'Muted'),
+            (New-Segment 'esc' 'Key'), (New-Segment (' ' + (Format-Text $View.Text 'StopTimeCancel')) 'Muted')
+        )
+        , @($second)
+    )
+}
+
 function Get-Checkbox([bool]$On) {
     if ($On) { return '[x]' }
     '[ ]'
@@ -120,6 +135,7 @@ function Get-BodyRows($View) {
 # Both give two rows, so the box height never changes.
 function Get-FooterRows($View) {
     if ($View.Mode -eq 'confirm-uninstall') { return Get-ConfirmRows $View.Text }
+    if ($View.Mode -eq 'stop-time') { return Get-StopTimeRows $View }
     @(
         , (Get-HelpSegments $View.Running $View.Text)
         , @(Get-MoreHelpSegments $View)

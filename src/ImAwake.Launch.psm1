@@ -1,12 +1,15 @@
-# Pure rules of how ImAwake is launched and found: the Windows Terminal arguments,
+﻿# Pure rules of how ImAwake is launched and found: the Windows Terminal arguments,
 # the match of a running app process, the status text and the CLI arguments.
 # Shared by the imawake command and the installer, so the launch rule lives in one place.
 
 Set-StrictMode -Version Latest
 
 # Arguments for wt.exe: a NEW window (never a tab), so the app keeps its own taskbar entry.
-function Get-LaunchArguments([string]$PowerShellPath, [string]$ScriptPath) {
-    "-w new `"$PowerShellPath`" -NoProfile -ExecutionPolicy Bypass -File `"$ScriptPath`""
+# StopAt is an optional validated HH:mm; the app then pauses itself at that time.
+function Get-LaunchArguments([string]$PowerShellPath, [string]$ScriptPath, [string]$StopAt = '') {
+    $line = "-w new `"$PowerShellPath`" -NoProfile -ExecutionPolicy Bypass -File `"$ScriptPath`""
+    if ($StopAt) { $line += " -StopAt $StopAt" }
+    $line
 }
 
 # Arguments for wt.exe to run the uninstaller in a new window. -d sets the start folder,
@@ -58,8 +61,42 @@ function Invoke-LogRotation([string]$Path, [long]$MaxBytes = 1048576) {
     $true
 }
 
-function Resolve-CliAction([string[]]$Arguments) {
+# The words that start a stop time: "until 18:00". The Portuguese "até" is accepted with and
+# without the accent, so the command works in any console code page.
+$script:UntilWords = @('until', 'até', 'ate')
+
+# Splits the arguments into the action words and the stop time (HH:mm text, or $null).
+# Valid is $false when an "until" has no valid HH:mm right after it, as the last word.
+function Split-CliArguments([string[]]$Arguments) {
     $list = @($Arguments | Where-Object { -not [string]::IsNullOrWhiteSpace($_) })
+    $stop = $null
+    $valid = $true
+    for ($i = 0; $i -lt $list.Count; $i++) {
+        if ($script:UntilWords -contains $list[$i].ToLowerInvariant()) {
+            $time = if ($i + 2 -eq $list.Count) { $list[$i + 1] } else { '' }
+            if ($time -match '^([01]?[0-9]|2[0-3]):[0-5][0-9]$') { $stop = $time } else { $valid = $false }
+            $list = @($list | Select-Object -First $i)
+            break
+        }
+    }
+    [pscustomobject]@{ Words = $list; Stop = $stop; Valid = $valid }
+}
+
+# The stop time of the arguments as "HH:mm", or $null when there is none.
+function Resolve-CliStop([string[]]$Arguments) {
+    (Split-CliArguments $Arguments).Stop
+}
+
+# A stop time goes with run (no word) or window; with status or help it is a usage error.
+function Resolve-CliAction([string[]]$Arguments) {
+    $split = Split-CliArguments $Arguments
+    if (-not $split.Valid) { return 'usage-error' }
+    $list = @($split.Words)
+    if ($split.Stop) {
+        if ($list.Count -eq 0) { return 'here' }
+        if ($list.Count -eq 1 -and $list[0].ToLowerInvariant() -eq 'window') { return 'window' }
+        return 'usage-error'
+    }
     if ($list.Count -eq 0) { return 'here' }
     if ($list.Count -gt 1) { return 'usage-error' }
     $word = $list[0].ToLowerInvariant()
@@ -69,4 +106,4 @@ function Resolve-CliAction([string[]]$Arguments) {
     'usage-error'
 }
 
-Export-ModuleMember -Function Get-LaunchArguments, Get-UninstallArguments, Test-AppCommandLine, Format-Since, Save-StartTime, Read-StartTime, Invoke-LogRotation, Resolve-CliAction
+Export-ModuleMember -Function Get-LaunchArguments, Get-UninstallArguments, Test-AppCommandLine, Format-Since, Save-StartTime, Read-StartTime, Invoke-LogRotation, Resolve-CliAction, Resolve-CliStop
