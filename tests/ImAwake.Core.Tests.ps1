@@ -778,6 +778,70 @@ Describe 'Stop at a set time' {
         $p.Mode | Should Be 'run'
         $p.AutoStopMin | Should Be 0
     }
+    It 'keeps the auto-stop on in the view model while the stop-time prompt is open' {
+        # Arrange
+        $s = New-AutoStopState 240
+        # Act
+        $s = Get-NextState $s 'cycle-autostop' 0 $wall
+        $v = Get-ViewModel $s 0 $false $text
+        # Assert
+        $s.Mode | Should Be 'stop-time'
+        $v.AutoStop | Should Be 1
+        $v.AutoStopText | Should Match '__'
+    }
+    It 'Esc from the stop-time prompt gives the 4h countdown back' {
+        # Arrange
+        $s = Get-NextState (New-AutoStopState 240) 'cycle-autostop' 0 $wall
+        # Act
+        $s = Get-NextState $s 'stop-time-cancel' 0 $wall
+        # Assert
+        $s.Mode | Should Be 'run'
+        $s.AutoStopMin | Should Be 240
+        $s.StopAt | Should Be $null
+        (Get-ViewModel $s 0 $false $text).AutoStop | Should Be 240
+    }
+    It 'Enter with a valid time swaps the countdown for the stop time' {
+        # Arrange
+        $s = Get-NextState (New-AutoStopState 240) 'cycle-autostop' 0 $wall
+        foreach ($c in '1','8',':','3','0') { $s = Get-NextState $s "stop-time-char:$c" 0 $wall }
+        # Act
+        $s = Get-NextState $s 'stop-time-ok' 0 $wall
+        # Assert
+        $s.AutoStopMin | Should Be 0
+        $s.StopAt | Should Be ([datetime]'2026-12-24 18:30:00')
+    }
+    It 'the auto-stop does not pause while the stop-time prompt is open, even past the 4h deadline' {
+        # Arrange
+        $s = Get-NextState (New-AutoStopState 240) 'cycle-autostop' 0 $wall
+        $calls, $setPower = New-Recorder
+        # Act
+        $next = Invoke-AutoStopTick $s (241 * 60000) $setPower $noLog
+        # Assert
+        $next.Running | Should Be $true
+        $next.Mode | Should Be 'stop-time'
+        $calls.Count | Should Be 0
+    }
+    It 'shows the typed stop time padded to 6 characters in the view model' {
+        # Arrange
+        $s = Get-NextState (New-AutoStopState 240) 'cycle-autostop' 0 $wall
+        foreach ($c in '1','8') { $s = Get-NextState $s "stop-time-char:$c" 0 $wall }
+        # Act
+        $v = Get-ViewModel $s 0 $false $text
+        # Assert
+        $v.AutoStopText | Should Match '18:___'
+    }
+    It 'the t key can still turn the auto-stop off after the stop-time prompt was cancelled with Esc' {
+        # Arrange
+        $s = Get-NextState (New-AutoStopState 240) 'cycle-autostop' 0 $wall
+        $s = Get-NextState $s 'stop-time-cancel' 0 $wall
+        # Act
+        for ($i = 0; $i -lt 3 -and $s.AutoStopMin -ne 0; $i++) {
+            $s = Get-NextState $s 'cycle-autostop' 0 $wall
+            if ($s.Mode -eq 'stop-time') { $s = Get-NextState $s 'stop-time-cancel' 0 $wall }
+        }
+        # Assert
+        $s.AutoStopMin | Should Be 0
+    }
     It 'shows the stop time in the view model' {
         $s = Set-StopAt (New-RunningState 0) '18:00' $wall
         (Get-ViewModel $s 0 $false $text).AutoStopText | Should Match '18:00'
