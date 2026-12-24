@@ -329,6 +329,8 @@ function Test-AutoStopDue($State, [long]$NowMs) {
 # Pauses through the transition when the auto-stop is due. When the power call fails the
 # state stays running, so the auto-stop turns itself off: it must not retry every loop.
 function Invoke-AutoStopTick($State, [long]$NowMs, [scriptblock]$SetPower, [scriptblock]$Log) {
+    # Suspended while the stop time is typed: pausing now would lose the typed time on Enter.
+    if ($State.Mode -eq 'stop-time') { return $State }
     if (-not (Test-AutoStopDue $State $NowMs)) { return $State }
     & $Log ('auto-stop after {0}' -f (Format-AutoStop $State.AutoStopMin))
     $next = Invoke-Transition $State 'auto-stop' $NowMs $SetPower $Log
@@ -509,7 +511,7 @@ function Get-ViewModel($State, [long]$NowMs, [bool]$Fancy, $Text) {
         Display = [bool]$State.Display
         KeyPress = [bool]$State.KeyPress
         AutoStop = if ($State.StopAt -or $State.Mode -eq 'stop-time') { 1 } else { [int]$State.AutoStopMin }
-        AutoStopText = if ($State.Mode -eq 'stop-time') { Format-Text $Text 'AutoStopUntil' @($(if ($State.StopInput) { $State.StopInput + '_' } else { '__:__' })) } elseif ($State.StopAt) { Format-Text $Text 'AutoStopUntil' @(('{0:HH:mm}' -f $State.StopAt)) } elseif ($State.AutoStopMin -gt 0) { Format-AutoStopLeft (Get-AutoStopRemainingMs $State $NowMs) } else { '' }
+        AutoStopText = if ($State.Mode -eq 'stop-time') { Format-Text $Text 'AutoStopUntil' @(($State.StopInput + '_').PadRight(5, '_')) } elseif ($State.StopAt) { Format-Text $Text 'AutoStopUntil' @(('{0:HH:mm}' -f $State.StopAt)) } elseif ($State.AutoStopMin -gt 0) { Format-AutoStopLeft (Get-AutoStopRemainingMs $State $NowMs) } else { '' }
         StopInput = [string]$State.StopInput
         StopInvalid = [bool]$State.StopInvalid
         Mode = $State.Mode
