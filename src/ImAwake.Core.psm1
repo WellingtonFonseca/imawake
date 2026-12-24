@@ -322,9 +322,20 @@ function Set-StopAt($State, [string]$Time, [datetime]$Wall) {
 }
 
 # Adds one typed character; the text holds at most 5 characters (HH:mm).
+# The colon is forced: the 2nd digit adds it, a typed colon after it is ignored, and a digit typed
+# at length 2 without a colon (after Backspace) puts it back. A delete never re-adds it by itself.
 function Add-StopTimeChar($State, [string]$Char) {
     $next = Copy-AwakeState $State
-    if ($State.StopInput.Length -lt 5) { $next.StopInput = $State.StopInput + $Char }
+    $text = $State.StopInput
+    if ($Char -eq ':') {
+        if ($text.Contains(':')) { return $State }
+        $text += $Char
+    } else {
+        if ($text.Length -eq 2 -and -not $text.Contains(':')) { $text += ':' }
+        $text += $Char
+        if ($text.Length -eq 2 -and -not $text.Contains(':')) { $text += ':' }
+    }
+    if ($text.Length -le 5) { $next.StopInput = $text }
     $next.StopInvalid = $false
     $next
 }
