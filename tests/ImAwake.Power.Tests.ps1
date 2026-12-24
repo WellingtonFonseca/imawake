@@ -110,3 +110,58 @@ Describe 'Lock-SingleInstance' {
     }
     It 'does nothing for a null mutex' { { Unlock-SingleInstance $null } | Should Not Throw }
 }
+
+Describe 'Named power request (real Windows call)' {
+    Initialize-Native
+    try {
+        It 'creates the request without error when the flags are set and frees it on close' {
+            Set-PowerState $systemAndDisplay | Out-Null
+            Read-PowerRequestError | Should Be $null
+            InModuleScope ImAwake.Power { $script:PowerRequest -ne [IntPtr]::Zero } | Should Be $true
+            Close-PowerRequest
+            InModuleScope ImAwake.Power { $script:PowerRequest -eq [IntPtr]::Zero } | Should Be $true
+        }
+        It 'clears the display request when the flags drop it, without error' {
+            Set-PowerState $systemAndDisplay | Out-Null
+            Set-PowerState $system | Out-Null
+            Read-PowerRequestError | Should Be $null
+            InModuleScope ImAwake.Power { $script:RequestSet.Display } | Should Be $false
+            InModuleScope ImAwake.Power { $script:RequestSet.System } | Should Be $true
+        }
+    }
+    finally {
+        Set-PowerState $continuous | Out-Null
+        Close-PowerRequest
+    }
+}
+
+Describe 'Named power request failure' {
+    It 'does not stop the app and reports the error once' {
+        InModuleScope ImAwake.Power {
+            $script:RequestFailed = $true
+            $script:RequestError = 'boom'
+            try {
+                { Sync-PowerRequest ([uint32]3) } | Should Not Throw
+                Read-PowerRequestError | Should Be 'boom'
+                Read-PowerRequestError | Should Be $null
+            }
+            finally { $script:RequestFailed = $false; $script:RequestError = $null }
+        }
+    }
+}
+
+Describe 'Test-InstanceRunning' {
+    It 'is false when no app holds the mutex' {
+        Test-InstanceRunning 'Local\ImAwake.Power.Tests.Free' | Should Be $false
+    }
+    It 'is true while a mutex of that name exists, and does not take it over' {
+        $name = 'Local\ImAwake.Power.Tests.Held'
+        $mutex = New-Object Threading.Mutex $false, $name
+        try {
+            Test-InstanceRunning $name | Should Be $true
+            Test-InstanceRunning $name | Should Be $true
+        }
+        finally { $mutex.Dispose() }
+        Test-InstanceRunning $name | Should Be $false
+    }
+}

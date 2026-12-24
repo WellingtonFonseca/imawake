@@ -80,3 +80,59 @@ Describe 'Get-UninstallArguments' {
             Should BeExactly '-w new -d "C:\Temp" "C:\ps\powershell.exe" -NoProfile -ExecutionPolicy Bypass -File "C:\App Dir\uninstall.ps1"'
     }
 }
+
+Describe 'Start time file' {
+    It 'reads back the time that was saved' {
+        $path = Join-Path ([IO.Path]::GetTempPath()) 'ImAwake.Launch.Tests\started.txt'
+        $time = (Get-Date '2026-03-04T10:20:30').ToLocalTime().AddHours(0); $time = [datetime]::SpecifyKind((Get-Date '2026-03-04T10:20:30'), 'Local')
+        try {
+            Save-StartTime $path $time
+            $read = Read-StartTime $path
+            $read.ToString('o') | Should Be $time.ToString('o')
+        }
+        finally { Remove-Item (Split-Path $path) -Recurse -Force -ErrorAction SilentlyContinue }
+    }
+    It 'gives null for a missing file' {
+        Read-StartTime (Join-Path ([IO.Path]::GetTempPath()) 'ImAwake.Launch.Tests\missing.txt') | Should Be $null
+    }
+    It 'gives null when the file holds no time' {
+        $dir = Join-Path ([IO.Path]::GetTempPath()) 'ImAwake.Launch.Tests'
+        $path = Join-Path $dir 'garbage.txt'
+        try {
+            New-Item -ItemType Directory -Force $dir | Out-Null
+            Set-Content $path 'not a time'
+            Read-StartTime $path | Should Be $null
+        }
+        finally { Remove-Item $dir -Recurse -Force -ErrorAction SilentlyContinue }
+    }
+}
+
+Describe 'Invoke-LogRotation' {
+    $dir = Join-Path ([IO.Path]::GetTempPath()) 'ImAwake.Launch.Tests.Log'
+    It 'moves a log over the limit to .old and replaces the older .old' {
+        try {
+            New-Item -ItemType Directory -Force $dir | Out-Null
+            $log = Join-Path $dir 'imawake.log'
+            Set-Content "$log.old" 'ancient'
+            Set-Content $log ('x' * 200)
+            Invoke-LogRotation $log 100 | Should Be $true
+            Test-Path $log | Should Be $false
+            (Get-Content "$log.old") | Should Be ('x' * 200)
+        }
+        finally { Remove-Item $dir -Recurse -Force -ErrorAction SilentlyContinue }
+    }
+    It 'leaves a log at or under the limit alone' {
+        try {
+            New-Item -ItemType Directory -Force $dir | Out-Null
+            $log = Join-Path $dir 'imawake.log'
+            [IO.File]::WriteAllText($log, ('x' * 100))
+            Invoke-LogRotation $log 100 | Should Be $false
+            Test-Path $log | Should Be $true
+            Test-Path "$log.old" | Should Be $false
+        }
+        finally { Remove-Item $dir -Recurse -Force -ErrorAction SilentlyContinue }
+    }
+    It 'does nothing when there is no log' {
+        Invoke-LogRotation (Join-Path $dir 'none.log') | Should Be $false
+    }
+}

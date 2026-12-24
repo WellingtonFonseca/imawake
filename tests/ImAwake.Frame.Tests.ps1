@@ -9,9 +9,9 @@ function Get-PlainLines($Lines) {
     $Lines | ForEach-Object { $ansi.Replace($_, '') }
 }
 
-function New-View([bool]$Running = $true, [bool]$Fancy = $false, $ErrorText = $null, [bool]$Display = $true, [bool]$KeyPress = $false, [string]$Mode = 'run', [bool]$CanUninstall = $false) {
+function New-View([bool]$Running = $true, [bool]$Fancy = $false, $ErrorText = $null, [bool]$Display = $true, [bool]$KeyPress = $false, [string]$Mode = 'run', [bool]$CanUninstall = $false, [int]$AutoStop = 0, [string]$AutoStopText = '') {
     [pscustomobject]@{
-        Running = $Running; Display = $Display; KeyPress = $KeyPress; Elapsed = '1h 20min'
+        Running = $Running; Display = $Display; KeyPress = $KeyPress; AutoStop = $AutoStop; AutoStopText = $AutoStopText; Elapsed = '1h 20min'
         Humor = 'Just resting my eyes...'; Spinner = '|'; Error = $ErrorText; Fancy = $Fancy; Mode = $Mode; CanUninstall = $CanUninstall; Text = $en; LanguageIndex = 1; LanguageCount = 2
     }
 }
@@ -303,5 +303,16 @@ Describe 'The language key in the help' {
     It 'keeps the language key off the first help row' {
         $text = (Get-PlainLines (Get-FrameLines (New-View) 100 24)) -join "`n"
         $text | Should Match 'F15\s+\S\s+q quit'
+    }
+}
+
+Describe 'Auto-stop row' {
+    It 'shows the chosen time when the auto-stop is on' {
+        $lines = Get-PlainLines (Get-FrameLines (New-View -AutoStop 120 -AutoStopText '2h') 80 24)
+        ($lines -join "`n") | Should Match '2h'
+    }
+    It 'shows the off word from the table when the auto-stop is off' {
+        $lines = Get-PlainLines (Get-FrameLines (New-View) 80 24)
+        ($lines -join "`n") | Should Match ([regex]::Escape($en.OptionAutoStop.Replace('{0}', $en.AutoStopOff)))
     }
 }

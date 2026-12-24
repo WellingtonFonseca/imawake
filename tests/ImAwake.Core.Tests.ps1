@@ -574,3 +574,80 @@ Describe 'Get-ViewModel language position' {
         $v.LanguageCount | Should Be 1
     }
 }
+
+function New-AutoStopState([int]$Minutes, [long]$StartMs = 0) {
+    $s = New-RunningState $StartMs
+    for ($i = 0; $i -lt 5 -and $s.AutoStopMin -ne $Minutes; $i++) { $s = Get-NextState $s 'cycle-autostop' $StartMs }
+    $s
+}
+
+Describe 'Auto-stop timer' {
+    It 'maps the t key to cycle-autostop' {
+        Get-KeyAction (New-Key ([ConsoleKey]::T) 't') | Should Be 'cycle-autostop'
+    }
+    It 'cycles off, 30 min, 1 h, 2 h, 4 h and back to off' {
+        $s = New-RunningState 0
+        $seen = @()
+        for ($i = 0; $i -lt 5; $i++) { $s = Get-NextState $s 'cycle-autostop' 0; $seen += $s.AutoStopMin }
+        ($seen -join ',') | Should Be '30,60,120,240,0'
+    }
+    It 'is not due 1 ms before the time and is due at the time' {
+        $s = New-AutoStopState 30
+        Test-AutoStopDue $s (30 * 60000 - 1) | Should Be $false
+        Test-AutoStopDue $s (30 * 60000) | Should Be $true
+    }
+    It 'counts from the moment of the choice, not from the start' {
+        $s = New-RunningState 0
+        $s = Get-NextState $s 'cycle-autostop' 600000
+        Test-AutoStopDue $s (600000 + 30 * 60000 - 1) | Should Be $false
+        Test-AutoStopDue $s (600000 + 30 * 60000) | Should Be $true
+    }
+    It 'is never due when off' {
+        Test-AutoStopDue (New-RunningState 0) 99999999 | Should Be $false
+    }
+    It 'pauses the app and drops the power flags when due' {
+        $calls, $setPower = New-Recorder
+        $s = New-AutoStopState 30
+        $next = Invoke-AutoStopTick $s (30 * 60000) $setPower $noLog
+        $next.Running | Should Be $false
+        $calls.Count | Should Be 1
+        [uint32]$calls[0] | Should Be ([uint32](Get-PowerFlags $next))
+    }
+    It 'does nothing before the time' {
+        $calls, $setPower = New-Recorder
+        $next = Invoke-AutoStopTick (New-AutoStopState 30) 1000 $setPower $noLog
+        $next.Running | Should Be $true
+        $calls.Count | Should Be 0
+    }
+    It 'resets the clock on the pause, so a resume counts from zero' {
+        $s = New-AutoStopState 30
+        $next = Invoke-AutoStopTick $s (30 * 60000) { } $noLog
+        $next.AutoStopBaseMs | Should Be 0
+        $next = Start-AwakeClock $next 9000000
+        Get-ActiveMs $next 9000000 | Should Be 0
+    }
+    It 'turns itself off and logs when the power call fails, so it does not retry every loop' {
+        $logCalls, $log = New-Recorder
+        $s = New-AutoStopState 30
+        $next = Invoke-AutoStopTick $s (30 * 60000) { throw 'blocked' } $log
+        $next.Running | Should Be $true
+        $next.AutoStopMin | Should Be 0
+        Test-AutoStopDue $next (31 * 60000) | Should Be $false
+        $logCalls.Count | Should BeGreaterThan 0
+    }
+    It 'formats whole minutes and whole hours' {
+        Format-AutoStop 30 | Should Be '30min'
+        Format-AutoStop 60 | Should Be '1h'
+        Format-AutoStop 240 | Should Be '4h'
+    }
+    It 'shows the choice in the view model' {
+        $s = New-AutoStopState 120
+        $v = Get-ViewModel $s 0 $false $text
+        $v.AutoStop | Should Be 120
+        $v.AutoStopText | Should Be '2h'
+    }
+    It 'waits 200 ms while running and 1 s while paused' {
+        Get-LoopDelayMs (New-RunningState 0) | Should Be 200
+        Get-LoopDelayMs (Stop-AwakeClock (New-RunningState 0) 10) | Should Be 1000
+    }
+}
