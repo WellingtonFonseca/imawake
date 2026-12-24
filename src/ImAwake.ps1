@@ -118,7 +118,7 @@ function Start-Loop([bool]$Fancy) {
     if ($StopAt) {
         $withStop = Set-StopAt $state $StopAt (Get-Date)
         if ($withStop.StopAt) { Write-Log ('stop time {0:HH:mm}' -f $withStop.StopAt) }
-        else { Write-Log "stop time '$StopAt' ignored: not HH:mm" }
+        else { Write-Log "stop time '$StopAt' ignored: not HH:mm or not running" }
         $state = $withStop
     }
     while ($true) {

@@ -2,7 +2,7 @@
 #   imawake          runs ImAwake in this terminal, or says it already runs
 #   imawake window   opens ImAwake in a new window, or says it already runs
 #   imawake status   says whether ImAwake runs
-#   imawake until 18:00 (or "até 18:00"; also with window)   pauses itself at that time
+#   imawake until 18:00 (also with window)   pauses itself at that time
 # Exit codes: 0 ok / running, 1 not running, 2 wrong arguments, 3 failure.
 # No param() block: with -File an unknown -switch would be a binding error with the wrong exit code.
 
@@ -69,11 +69,19 @@ function Test-AlreadyRunning {
     $true
 }
 
+# 0 when nothing more was asked; 1 (after saying so) when a stop time came with the command,
+# because the running copy keeps its own stop time and this one was dropped.
+function Get-AlreadyRunningCode {
+    if (-not (Resolve-CliStop $script:CliArgs)) { return 0 }
+    [Console]::Error.WriteLine((Format-Text $script:Text 'CliStopNotApplied'))
+    1
+}
+
 # Runs the app as a child process in this console; it gets the same window and keys.
 # Start-Process, not &: the caller captures this function's output, and & would then
 # redirect the app's stdout to a pipe, so the app would have no console to draw on.
 function Invoke-Here {
-    if (Test-AlreadyRunning) { return 0 }
+    if (Test-AlreadyRunning) { return Get-AlreadyRunningCode }
     $arguments = "-NoProfile -ExecutionPolicy Bypass -File `"$script:AppScript`""
     $stop = Resolve-CliStop $script:CliArgs
     if ($stop) { $arguments += " -StopAt $stop" }
@@ -85,7 +93,7 @@ function Invoke-Here {
 }
 
 function Invoke-Window {
-    if (Test-AlreadyRunning) { return 0 }
+    if (Test-AlreadyRunning) { return Get-AlreadyRunningCode }
     Start-App
     Write-Host (Format-Text $script:Text 'CliStarted')
     0

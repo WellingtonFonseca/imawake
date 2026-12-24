@@ -86,6 +86,7 @@
     CliUsageUntil      = 'pausar a esa hora (también: until 18:00)'
     CliAlreadyRunning  = '{app} ya se está ejecutando desde {0}.'
     CliAlreadyRunningUnknown = '{app} ya se está ejecutando.'
+    CliStopNotApplied  = 'No se aplicó la hora de parada: {app} ya se está ejecutando.'
     CliStarted         = '{app} se inició en una ventana nueva.'
     CliRunning         = '{app} se está ejecutando desde {0}.'
     CliRunningUnknown  = '{app} se está ejecutando.'

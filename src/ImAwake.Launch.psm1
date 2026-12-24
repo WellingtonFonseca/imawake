@@ -1,4 +1,4 @@
-﻿# Pure rules of how ImAwake is launched and found: the Windows Terminal arguments,
+# Pure rules of how ImAwake is launched and found: the Windows Terminal arguments,
 # the match of a running app process, the status text and the CLI arguments.
 # Shared by the imawake command and the installer, so the launch rule lives in one place.
 
@@ -61,9 +61,9 @@ function Invoke-LogRotation([string]$Path, [long]$MaxBytes = 1048576) {
     $true
 }
 
-# The words that start a stop time: "until 18:00". The Portuguese "até" is accepted with and
+# The words that start a stop time: "until 18:00". The Portuguese "ate" (with accent) is accepted with and
 # without the accent, so the command works in any console code page.
-$script:UntilWords = @('until', 'até', 'ate')
+$script:UntilWords = @('until', ('at' + [char]0x00E9), 'ate')
 
 # Splits the arguments into the action words and the stop time (HH:mm text, or $null).
 # Valid is $false when an "until" has no valid HH:mm right after it, as the last word.

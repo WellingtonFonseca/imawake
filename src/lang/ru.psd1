@@ -87,6 +87,7 @@
     CliUsageUntil      = 'поставить на паузу в это время (также: until 18:00)'
     CliAlreadyRunning  = '{app} уже работает с {0}.'
     CliAlreadyRunningUnknown = '{app} уже работает.'
+    CliStopNotApplied  = 'Время остановки не применено: {app} уже работает.'
     CliStarted         = '{app} запущен в новом окне.'
     CliRunning         = '{app} работает с {0}.'
     CliRunningUnknown  = '{app} работает.'

@@ -122,7 +122,10 @@ function Get-PowerFlags($State) {
 
 # While the stop time is typed: digits, the colon, Backspace, Enter and Esc count; Ctrl+C always quits.
 function Get-StopTimeKeyAction([ConsoleKeyInfo]$Key) {
-    if (($Key.Modifiers -band [ConsoleModifiers]::Control) -ne 0) { return 'none' }
+    # AltGr arrives as Ctrl+Alt: its digits and colon must still be typed. A plain Ctrl is ignored.
+    $mods = $Key.Modifiers
+    $plainCtrl = (($mods -band [ConsoleModifiers]::Control) -ne 0) -and (($mods -band [ConsoleModifiers]::Alt) -eq 0)
+    if ($plainCtrl) { return 'none' }
     switch ($Key.Key) {
         ([ConsoleKey]::Enter)     { return 'stop-time-ok' }
         ([ConsoleKey]::Escape)    { return 'stop-time-cancel' }
@@ -198,6 +201,10 @@ function Get-NextState($State, [string]$Action, [long]$NowMs, [datetime]$Wall = 
                 $next.StopAt = $null
                 $next.AutoStopMin = 0
             }
+            elseif ($index -eq $script:AutoStopChoices.Count - 1 -and -not $State.Running) {
+                # Paused: a stop time would survive the resume, so the cycle goes back to off.
+                $next.AutoStopMin = 0
+            }
             elseif ($index -eq $script:AutoStopChoices.Count - 1) {
                 # After the last fixed choice comes "until HH:mm", typed in the window.
                 $next.AutoStopMin = 0
@@ -227,7 +234,8 @@ function Get-NextState($State, [string]$Action, [long]$NowMs, [datetime]$Wall = 
             $deadline = Get-StopDeadline $State.StopInput $Wall
             $next = Copy-AwakeState $State
             if (-not $deadline) { $next.StopInvalid = $true; return $next }
-            $next.StopAt = $deadline
+            # Only while running: a stop time set while paused would pause again right after the resume.
+            if ($State.Running) { $next.StopAt = $deadline }
             $next.Mode = 'run'
             $next.StopInput = ''
             $next.StopInvalid = $false
@@ -305,6 +313,7 @@ function Get-StopDeadline([string]$Time, [datetime]$Wall) {
 
 # Gives the state with the stop time Time, or the same state when Time is not a valid HH:mm.
 function Set-StopAt($State, [string]$Time, [datetime]$Wall) {
+    if (-not $State.Running) { return $State }
     $deadline = Get-StopDeadline $Time $Wall
     if (-not $deadline) { return $State }
     $next = Copy-AwakeState $State
